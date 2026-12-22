@@ -78,3 +78,7 @@ Mac의 PyInstaller 패키징 방법은 `uv pip install pyinstaller` 후 `uv run 
 ## 구현 참고
 
 [REA 6.8.0](https://github.com/morluto/rea)의 브라우저 조사 도구로 [Evernote 한국어 공개 사이트](https://evernote.com/ko-kr)를 읽었습니다. 공개 기능 안내의 노트북, 태그, 검색, 오프라인 편집과 동기화 흐름을 바탕으로 여백을 구현했습니다.
+
+## 라이선스
+
+[MIT](LICENSE). 설치 파일에 함께 들어 있는 Flet, Python, PDFium 같은 외부 구성 요소에는 각자의 라이선스가 적용됩니다.
