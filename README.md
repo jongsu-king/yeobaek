@@ -1,84 +1,312 @@
-# 여백
+# Yeobaek (여백)
 
-노트북, 태그, 즐겨찾기, 제목·본문 검색, 휴지통을 갖춘 개인 노트 앱입니다. Python과 SQLite로 노트를 관리하고 Flet으로 데스크톱과 모바일의 네이티브 화면을 표시합니다. 연결이 끊긴 상태에서도 작성하고 검색할 수 있습니다. Markdown 편집·미리보기, 체크리스트, Markdown 내보내기, JSON 백업 및 복원을 지원합니다.
+**English** · [한국어](README.ko.md)
 
-0.2.0에서는 회의록·실험 기록·일지 템플릿, 미완료 할 일과 미분류 보기, 노트북 이름 변경, 노트 복제, 여러 Markdown·텍스트 파일 가져오기, 수정 기록 복원을 지원합니다. 검색창에서 `title:"회의 기록"`, `tag:업무`, `book:프로젝트`, `is:pinned`, `is:task`를 조합할 수 있습니다. 항목 앞에 `-`를 붙이면 그 조건을 제외합니다.
+[![License: MIT](https://img.shields.io/github/license/jongsu-king/yeobaek)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/jongsu-king/yeobaek)](https://github.com/jongsu-king/yeobaek/releases/latest)
+[![Tests](https://github.com/jongsu-king/yeobaek/actions/workflows/tests.yml/badge.svg)](https://github.com/jongsu-king/yeobaek/actions/workflows/tests.yml)
 
-0.3.0에서는 노트 상단의 클립 아이콘으로 모든 확장자의 파일을 첨부할 수 있습니다. 한 파일은 64 MiB까지 지원합니다. 첨부 이름을 누르면 PDF 페이지, Excel 시트의 셀, CSV·TSV 표, 일반 이미지와 텍스트가 노트 안에 표시됩니다. 첨부 파일 메뉴에서 원본을 저장하거나 다른 앱으로 열 수 있습니다. 첨부 파일은 Drive와 전체 백업에도 포함되며 `is:file`로 찾을 수 있습니다.
+A personal notes app with notebooks, tags, favourites, search in titles and text, and a trash. Python and SQLite manage the notes, and Flet draws native windows on desktop and mobile. You can write and search without a connection, and if you want, sync several devices through your own Google Drive. The name is the Korean word for the blank margin of a page.
 
-∑ 버튼으로 LaTeX를 삽입하거나, 본문에 `$E=mc^2$`처럼 작성하세요. 여러 줄 수식은 시작과 끝에 `$$`를 각각 별도 줄에 적습니다. **미리보기**를 누르면 수식이 렌더링됩니다.
+![The app window: views, notebooks and tags on the left, the note list in the middle, and a rendered note with formulas, a table and a checklist on the right](docs/images/latex-preview-en.png)
 
-0.3.1에서는 데스크톱 창을 닫을 때 대기 중인 편집 내용을 먼저 저장합니다. 저장에 실패하면 창과 입력 내용을 유지해 다시 저장할 수 있습니다. 첨부 전송 중 Google 인증이 만료되면 기존 모바일 로그인 갱신 처리를 거쳐 다시 동기화합니다. 행·열 범위를 잘못 기록한 Excel 파일과 CP949 한글 CSV·TSV, 긴 셀의 미리보기도 개선했습니다.
+*Preview of a note with LaTeX formulas, a table and a checklist. All pictures on this page show version 0.4.0 run from source, opened in a browser with notes made for this demonstration.*
 
-0.4.0에서는 **노트 메뉴 → 첨부와 함께 ZIP 내보내기**로 Markdown과 첨부 원본을 함께 보관할 수 있습니다. 압축을 풀면 `note.md`가 `attachments/`의 파일을 상대 경로로 참조합니다. 파일이 누락되거나 손상되면 내보내기 전에 알립니다. PDF·이미지는 확대·축소·이동과 확대 초기화를 지원합니다.
+**Contents:** [What it does](#what-it-does) · [Installers](#installers) · [Running from source](#running-from-source) · [Using it](#using-it) · [Google Drive setup](#google-drive-setup) · [How it works](#how-it-works) · [Data and file formats](#data-and-file-formats) · [Packaging](#packaging) · [Repository layout](#repository-layout) · [Tests and what was verified](#tests-and-what-was-verified) · [Limits](#limits) · [Troubleshooting](#troubleshooting) · [Changes](#changes) · [License](#license)
 
-**노트 메뉴 → 본문에서 찾기** 또는 `Ctrl/Cmd+F`로 현재 본문을 검색합니다. 검색창에서 Enter를 누르면 일치하는 본문을 선택합니다. 다음·이전 버튼, F3·Shift+F3 또는 `Ctrl/Cmd+G`·`Ctrl/Cmd+Shift+G`로 이동하고 Escape로 닫습니다. 데스크톱의 백업·파일 저장은 임시 파일을 완성한 뒤 교체하며, 첨부 원본을 읽을 때 무결성을 확인합니다. 손상된 로컬 첨부는 보존하고, 다음 동기화에서 정상 원본이 있으면 받아 복구합니다.
+## What it does
 
-## 설치 파일
+- **Organising:** notebooks, tags, favourites, trash, a view of open tasks and a view of notes without a notebook. Sorted by last change, creation date or title.
+- **Writing:** Markdown editor and preview, checklists, LaTeX formulas, and templates for meeting minutes, experiment records, a daily log and a task list.
+- **Attachments:** files of any type, up to 64 MiB each. PDF, Excel, CSV/TSV, images and text open inside the note.
+- **Finding:** search across titles, text, tags and notebooks with combined conditions, and find text in the open note.
+- **Going back:** every save keeps a revision, and earlier versions can be restored.
+- **Sync:** devices are kept in step through the app's own folder in Google Drive. If the same note was changed in two places, both versions are kept and you choose.
+- **Export:** Markdown, a ZIP with the attachments, and a full JSON backup. Markdown files, text files and backups can be imported.
 
-[GitHub 최신 릴리스](https://github.com/jongsu-king/yeobaek/releases/latest)에서 운영체제에 맞는 파일을 받으세요. 함께 제공하는 `SHA256SUMS.txt`로 다운로드한 파일의 SHA-256을 확인할 수 있습니다.
+The app's screens are in Korean only. This page gives the English meaning next to the Korean labels.
 
-| 플랫폼 | 파일 | 확인한 범위 |
-|---|---|---|
-| macOS Apple Silicon | `Yeobaek-0.4.0-macOS-arm64.zip` | 0.4.0 프로세스 시작·포함 코드·버전·서명 확인. 새 버튼 직접 클릭 미검증, Apple 공증 없음 |
-| Android ARM64 | `Yeobaek-0.4.0-Android-arm64.apk` | Android 7.0 이상. Android 14 ARM64 에뮬레이터에서 0.3.1→0.4.0 업데이트·데이터 보존·재실행 확인. 테스트 서명, 실기기 미검증 |
-| Windows x64 | `Yeobaek-0.4.0-Windows-x64-Setup.exe` | 0.4.0 설치·네이티브 창·정상 종료·제거·재설치·외부 데이터 보존 확인. 코드 서명 없음 |
-| Debian·Ubuntu ARM64 | `yeobaek_0.4.0_arm64.deb` | 0.3.0을 Ubuntu 24.04 가상 머신에서 설치·실행·저장 확인 |
-| Debian·Ubuntu AMD64 | `yeobaek_0.4.0_amd64.deb` | 0.4.0 Ubuntu 24.04 AMD64 설치·GUI 노트 저장·제거·재설치·외부 데이터 보존 확인 |
-| iOS 시뮬레이터 ARM64 | `Yeobaek-0.4.0-iOS-Simulator-arm64.zip` | 0.4.0 코드·버전·서명 확인. 0.3.0은 iOS 26.4 시뮬레이터에서 설치·PDF 페이지 이동 확인 |
+## Installers
 
-0.4.0의 회귀 검사 72개는 Windows·macOS·Linux Python 3.12에서 각각 통과했습니다. Windows·Linux에 실제 설치된 코드로 첨부 ZIP의 상대 링크·원본 바이트·파일 저장과 PDF 이미지·Excel 셀도 확인했습니다. [검증 기록과 범위](packaging/VALIDATION-0.4.0.md)
+Download the file for your system from the [latest release](https://github.com/jongsu-king/yeobaek/releases/latest). `SHA256SUMS.txt` in the same place lets you check the SHA-256 of the download.
 
-iPhone 실기기용 설치 파일은 Apple 서명 인증서와 프로비저닝 프로파일이 있어야 만들 수 있습니다. Android와 iPhone 실기기 간 Drive 동기화는 미검증입니다. Mac과 Ubuntu 가상 머신 사이에서는 실제 Google Drive로 PDF·Excel을 양방향 전송해 원본 바이트, PDF 이미지와 Excel 셀을 확인했습니다.
+| Platform | File | Size | What was checked |
+|---|---|---|---|
+| macOS, Apple Silicon | `Yeobaek-0.4.0-macOS-arm64.zip` | 78.6 MiB | 0.4.0: process start, included code, version and signature. The new buttons were not clicked by hand; not notarised by Apple |
+| Android, ARM64 | `Yeobaek-0.4.0-Android-arm64.apk` | 52.8 MiB | Android 7.0 or later. On an Android 14 ARM64 emulator: update from 0.3.1 to 0.4.0, data kept, restart. Test signature; not verified on a real device |
+| Windows x64 | `Yeobaek-0.4.0-Windows-x64-Setup.exe` | 51.6 MiB | 0.4.0: install, native window, normal exit, uninstall, reinstall, data outside the program folder kept. Not code-signed |
+| Debian, Ubuntu ARM64 | `yeobaek_0.4.0_arm64.deb` | 51.7 MiB | 0.3.0 was installed, run and used to save notes in an Ubuntu 24.04 virtual machine |
+| Debian, Ubuntu AMD64 | `yeobaek_0.4.0_amd64.deb` | 57.3 MiB | 0.4.0 on Ubuntu 24.04 AMD64: install, saving a note in the GUI, uninstall, reinstall, data outside the program folder kept |
+| iOS Simulator, ARM64 | `Yeobaek-0.4.0-iOS-Simulator-arm64.zip` | 73.4 MiB | 0.4.0: code, version and signature. 0.3.0 was installed on the iOS 26.4 simulator and PDF paging was checked |
 
-0.3.0의 Android 네이티브 빌드는 APK 생성 뒤 Gradle 캐시 저장 오류가 발생했습니다. 이후 Python 수정판은 검증된 네이티브 런타임을 재사용하며 배포 APK의 서명과 포함 파일을 검사합니다.
+Notes for installing:
 
-## 실행
+- **Windows:** the installer is not code-signed, so SmartScreen may warn. Check the checksum before running it. After installing, open the **Yeobaek** entry with the version number from the Start menu.
+- **macOS:** the app is not notarised, so macOS may block it on first launch. Allow it in **System Settings → Privacy & Security**.
+- **Debian-based Linux:** Ubuntu 22.04 or later and Debian 12 or later. Install with `sudo apt install ./yeobaek_0.4.0_amd64.deb`; `apt` adds the system packages it needs.
 
-Mac에서는 빌드한 `dist/Yeobaek.app`을 엽니다. 소스에서 실행하려면 Python 3.12와 [uv](https://docs.astral.sh/uv/)를 준비하고 이 폴더에서 실행합니다.
+An installer for a real iPhone needs an Apple signing certificate and a provisioning profile. The iOS file in the release is for the simulator only.
+
+## Running from source
+
+On a Mac, open `dist/Yeobaek.app` if you have built it. To run from source, install Python 3.12 and [uv](https://docs.astral.sh/uv/) and run in this folder:
 
 ```sh
 uv sync --python 3.12 --extra desktop-preview
 uv run python main.py
 ```
 
-앱 데이터는 운영체제의 애플리케이션 지원 디렉터리 아래 `Yeobaek/notes.sqlite3`에 저장됩니다. `YEOBAEK_DATA_DIR`를 설정하면 별도 경로에서 실험할 수 있습니다.
+`desktop-preview` adds `pypdfium2`, which draws PDF pages as pictures. Without it, only the text of a PDF is extracted and shown.
 
-직접 빌드한 설치 파일은 `dist`에 생성됩니다. [Windows·Linux 설치 및 빌드 안내](packaging/README.md)
+The data is stored in `Yeobaek/notes.sqlite3` under the application support directory of the operating system. Set `YEOBAEK_DATA_DIR` to experiment in a separate place:
 
-## Google Drive 설정
+```sh
+YEOBAEK_DATA_DIR=/tmp/yeobaek-try uv run python main.py
+```
 
-모든 기기에서 같은 Google 계정과 같은 Google Cloud 프로젝트의 OAuth 클라이언트를 사용합니다. 노트 수정 이력은 Drive의 [앱 데이터 폴더](https://developers.google.com/workspace/drive/api/guides/appdata)에 저장됩니다. 동시 수정이 발견되면 **노트 메뉴 → 충돌한 버전 보기**에서 적용할 버전을 선택하거나 별도 노트로 복사할 수 있습니다.
+The regression tests run without opening a window:
 
-1. [Google Cloud 콘솔](https://console.cloud.google.com/)에서 프로젝트를 만들고 Google Drive API를 사용 설정합니다.
-2. Google 인증 플랫폼에서 앱 이름과 대상, 테스트 사용자를 설정합니다. 데이터 액세스 범위는 `https://www.googleapis.com/auth/drive.appdata`를 사용합니다.
-3. Mac, Windows, Linux에서는 **데스크톱 앱** 유형의 OAuth 클라이언트를 만들고 JSON을 다운로드합니다.
-4. 여백의 **Google Drive → Drive 연결**에서 JSON을 선택한 뒤 시스템 브라우저에서 권한을 허용합니다. `YEOBAEK_GOOGLE_CLIENT_JSON`에 설정 파일 경로를 지정할 수도 있습니다.
-5. Android와 iOS는 각 플랫폼용 OAuth 클라이언트와 빌드 구성이 필요합니다. [모바일 설정](mobile_auth/README.md)을 참고하세요.
+```text
+$ uv run python -m unittest discover -s tests
+Ran 72 tests in 0.524s
 
-제공하는 모바일 빌드는 개발용 Google OAuth 구성으로 만들었습니다. Google 프로젝트가 테스트 상태인 동안에는 등록된 테스트 사용자만 로그인할 수 있습니다. 자신의 Google 계정과 프로젝트로 모바일을 사용하려면 위 설정을 적용해 다시 빌드하세요.
+OK
+```
 
-연결된 앱은 저장 후 동기화를 요청하고 30초마다 Drive의 변경을 확인합니다. 일시적인 네트워크 오류에는 재시도하며, 서버에서 일부 기록을 읽을 수 없으면 동기화 상태에 개수를 표시합니다. 데스크톱 앱은 마지막으로 연결한 OAuth JSON의 위치를 기억합니다. 토큰은 실행 중 메모리에 보관하므로 재실행 후 **Drive 연결**을 누릅니다.
+Installers you build yourself are written to `dist`. See the [Windows and Linux installation and build guide](packaging/README.md) (in Korean).
 
-## 패키징
+## Using it
 
-[Flet 빌드 도구](https://flet.dev/docs/publish/)로 대상 운영체제의 빌드를 만들 수 있습니다. Windows와 Debian 계열 Linux 설치 파일은 사전 빌드된 대상 런타임을 묶는 [패키징 도구](packaging/README.md)로도 만듭니다.
+### Writing and preview
 
-| 타깃 | 프로젝트 폴더에서 실행 |
+![The editor with Markdown source, LaTeX formulas and a table as plain text, and the formatting tools above](docs/images/edit-en.png)
+
+*The editor. The tools are, from the left: preview, attach, formula, bold, italic, heading, list, checklist, quote and code.*
+
+Changes are saved a little over half a second after you stop typing. When you close the desktop window, pending changes are saved first; if saving fails, the window and your text stay. **미리보기** (Preview) renders the Markdown. Clicking a checkbox in the preview changes `[ ]` and `[x]` in the text.
+
+Insert LaTeX with the ∑ button, or type it in the text, as in `$E=mc^2$`. For a formula on its own lines, put `$$` on separate lines before and after it. Leave a space on both sides of inline formulas. If a letter follows the closing `$` directly, or a formula stands alone inside parentheses, it stays as plain text. Formulas inside checklist items are not rendered either.
+
+### Attachments and previews
+
+Attach files with the paper-clip button at the top of the note. Click the name of an attachment to show its contents inside the note. The attachment menu (…) saves the original, opens it in another app, or removes it from the note.
+
+![A PDF attachment opened inside a note, with page and zoom buttons at the top and a first page that contains a graph](docs/images/pdf-preview-en.png)
+
+*A PDF attachment. The two-page document was made for this demonstration, and the points in the graph are synthetic data.*
+
+![An Excel attachment opened inside a note, with a sheet selector, buttons to move through rows and columns, and a table](docs/images/excel-preview-en.png)
+
+*An Excel attachment. Choose a sheet and page through rows and columns. The values are synthetic.*
+
+| Kind | Extensions | How it is shown |
+|---|---|---|
+| PDF | `.pdf` | One page at a time. Zoom in, zoom out, move, reset zoom |
+| Tables | `.xlsx` `.xlsm` `.xltx` `.xltm` `.xls` `.csv` `.tsv` | 24 rows × 8 columns at a time, per sheet. Formulas in the `.xlsx` family are shown as formulas, not calculated. CSV and TSV can be UTF-8, UTF-16 or CP949 |
+| Images | `.png` `.jpg` `.jpeg` `.gif` `.webp` `.bmp` | Zoom up to 6× |
+| Text | `.txt` `.md` `.markdown` `.log` `.json` `.yaml` `.yml` `.xml` `.py` `.r` `.tex` `.ini` `.toml` | The beginning of the file (64 KiB, at most 8,000 characters) |
+| Others | Any extension | No preview. Save it or open it in another app |
+
+### Search
+
+![The search box with is:task -tag:study, which leaves one note in the list](docs/images/search-en.png)
+
+*`is:task -tag:study`: notes with open tasks that do not have the tag `study`.*
+
+| Condition | Meaning |
+|---|---|
+| `voltage scan` | Searches title, text, tags and notebook name together. All words must be found |
+| `title:"meeting notes"` | Title only. Use quotes if there is a space |
+| `body:voltage` | Text only |
+| `tag:work` | Exact tag |
+| `book:project` | Notebook name |
+| `is:pinned`, `is:task`, `is:file` | Favourites, notes with open tasks, notes with attachments |
+| `-tag:archive` | A `-` in front excludes the condition |
+
+Upper and lower case, and full-width and half-width characters, are treated as equal. **노트 메뉴 → 본문에서 찾기** (Note menu → Find in text) searches the note that is open.
+
+### Note menu
+
+![The note menu with find in text, revision history, duplicate, export as Markdown, export as ZIP with attachments, and move to trash](docs/images/note-menu-en.png)
+
+*The menu behind the … at the top right of a note.*
+
+| Item | What it does |
+|---|---|
+| 본문에서 찾기 (Find in text) | Searches the open note. Enter selects the match in the text |
+| 수정 기록 (Revision history) | Shows up to the 50 latest versions and restores one. A restore is itself saved as a new revision |
+| 노트 복제 (Duplicate) | Makes a new note with the same contents |
+| Markdown으로 내보내기 (Export as Markdown) | Saves the text as an `.md` file |
+| 첨부와 함께 ZIP 내보내기 (Export as ZIP with attachments) | Saves the Markdown together with the original attachments. Tells you before exporting if a file is missing or damaged |
+| 휴지통으로 이동 (Move to trash) | Moves the note to the trash. In the trash this becomes Restore |
+| 충돌한 버전 보기 (Show conflicting versions) | Appears only after simultaneous changes. Choose the version to use or copy one as a separate note |
+
+**설정 및 백업** (Settings and backup) at the bottom left imports Markdown and text notes (several files at once), saves a backup of all notes, and imports a backup file.
+
+### Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| `Ctrl/Cmd+N` | New note |
+| `Ctrl/Cmd+S` | Save now |
+| `Ctrl/Cmd+K` | Go to the note search box |
+| `Ctrl/Cmd+F` | Find in text |
+| `F3` or `Ctrl/Cmd+G` | Next match |
+| `Shift+F3` or `Ctrl/Cmd+Shift+G` | Previous match |
+| `Escape` | Close find |
+
+### Narrow windows
+
+![The note list and a note, each at a width of 400 pixels](docs/images/narrow-en.png)
+
+*Below a width of 850 pixels the list and the note are shown one at a time. This is a browser window narrowed to 400 pixels, not a phone.*
+
+## Google Drive setup
+
+Sync is optional. Without it, notes are stored only on the device.
+
+Use the same Google account and OAuth clients of the same Google Cloud project on every device. The revision history of the notes is stored in Drive's [app data folder](https://developers.google.com/workspace/drive/api/guides/appdata). If simultaneous changes are found, use **노트 메뉴 → 충돌한 버전 보기** (Note menu → Show conflicting versions) to choose a version or copy one as a separate note.
+
+1. Create a project in the [Google Cloud console](https://console.cloud.google.com/) and enable the Google Drive API.
+2. In the Google Auth Platform, set the app name, the audience and the test users. The data access scope is `https://www.googleapis.com/auth/drive.appdata`.
+3. For Mac, Windows and Linux, create an OAuth client of the type **Desktop app** and download its JSON.
+4. In the app, choose **Google Drive → Drive 연결** (Connect Drive), select the JSON, and allow access in the system browser. You can also give the path of the file in `YEOBAEK_GOOGLE_CLIENT_JSON`.
+5. Android and iOS need an OAuth client and a build configuration for each platform. See the [mobile setup](mobile_auth/README.md) (in Korean).
+
+The mobile builds in the release were made with a Google OAuth configuration for development. While that Google project is in testing, only registered test users can log in. To use the mobile app with your own Google account and project, apply the settings above and build it again.
+
+A connected app requests a sync after saving and checks Drive for changes every 30 seconds. It retries after temporary network errors, and if some records on the server cannot be read, the sync status shows how many. The desktop app remembers the location of the OAuth JSON used last. Tokens are kept in memory while the app runs, so press **Drive 연결** (Connect Drive) again after a restart.
+
+## How it works
+
+```mermaid
+flowchart LR
+  UI["Screens<br/>yeobaek/app.py"] -->|"every save adds a revision"| DB[("notes.sqlite3<br/>yeobaek/store.py")]
+  DB --> UI
+  DB --> PV["Attachment previews<br/>yeobaek/previews.py"] --> UI
+  DB --> EX["Export<br/>yeobaek/exports.py"]
+  DB <--> DR["Sync<br/>yeobaek/drive.py"]
+  DR <--> GD["Google Drive<br/>app data folder"]
+```
+
+A change never overwrites an earlier record. Each save adds a new revision that holds the whole note and the ID of the revision it was made from, its parent (`Store.put`). A revision that is not the parent of another one is a latest version. If two devices change the same version separately, there are two latest versions, and the app shows this as a conflict.
+
+```mermaid
+flowchart LR
+  R1["Revision 1"] --> A["Changed offline on device A"]
+  R1 --> B["Changed offline on device B"]
+  A --> S["Sync"]
+  B --> S
+  S --> C["Two latest versions:<br/>show conflicting versions"]
+  C --> P["Choose one version"]
+  C --> D["Copy one as a separate note"]
+```
+
+- **Order of a sync** (`DriveSession.sync`): receive new revisions from Drive, send the ones not sent yet in batches of up to 250, then match the attachments that notes refer to. It runs 3 seconds after a save and otherwise every 30 seconds.
+- **One account:** a data folder is bound to the Google account it was first connected to. It does not connect to a different one.
+- **Attachments:** they are identified by the SHA-256 of their contents, so a file attached to several notes is stored once. Integrity is checked on reading. A damaged local attachment is kept, and the next sync replaces it if Drive has an intact original.
+- **Saving files:** on desktop, backups and exported files are completed as a temporary file and then moved into place. If this fails half-way, the previous file is still there.
+
+## Data and file formats
+
+| Item | Contents |
+|---|---|
+| `Yeobaek/notes.sqlite3` | SQLite database with all notes, notebooks, revisions and original attachments |
+| `yeobaek-backup.json` | Full backup. `format` is `yeobaek-backup-v1`; contains revisions and attachments (base64) |
+| Markdown export | An `.md` file with the text of one note |
+| ZIP export | `note.md` and `attachments/`. Attachment links in the text become relative paths |
+| Import | `.md` `.markdown` `.txt` (UTF-8, or UTF-16 with a BOM). For Markdown, a first line `# Title` becomes the title |
+
+Contents of the ZIP exported from the demonstration note with the PDF:
+
+```text
+attachments/d90001809a92…24678e-demo_report.pdf   31262
+note.md                                             166
+```
+
+| Environment variable | Meaning |
+|---|---|
+| `YEOBAEK_DATA_DIR` | Data folder. `Yeobaek/notes.sqlite3` is created below it |
+| `YEOBAEK_GOOGLE_CLIENT_JSON` | Path of the Google OAuth client JSON for desktop |
+
+## Packaging
+
+The [Flet build tool](https://flet.dev/docs/publish/) makes builds for each operating system. The Windows and Debian installers can also be made with the [packaging tools](packaging/README.md), which bundle a prebuilt runtime for the target.
+
+| Target | Run in the project folder |
 |---|---|
 | macOS | `uv run flet build macos` |
 | Windows | `uv run flet build windows` |
 | Linux | `uv run flet build linux` |
 | Android | `uv run flet build apk` |
-| iOS 시뮬레이터 | `uv run flet build ios-simulator` |
-| iPhone·iPad | Apple 개발자 팀과 서명 설정 후 `uv run flet build ipa` |
+| iOS Simulator | `uv run flet build ios-simulator` |
+| iPhone, iPad | `uv run flet build ipa` after setting an Apple developer team and signing |
 
-Mac의 PyInstaller 패키징 방법은 `uv pip install pyinstaller` 후 `uv run python packaging/build_macos.py --build-number 3`입니다. 이 도구는 격리된 폴더에서 빌드하고 앱 번들의 버전 정보를 보정하며 PDFium을 포함해 서명을 확인합니다. Python 코드 수정판은 [기존 네이티브 런타임을 재사용하는 패키징 도구](packaging/README.md#python-코드-수정판-만들기)로 만들 수도 있습니다.
+To package with PyInstaller on a Mac, run `uv pip install pyinstaller` and then `uv run python packaging/build_macos.py --build-number 3`. The tool builds in an isolated folder, corrects the version information of the app bundle, includes PDFium and checks the signature. A release that changes only Python code can be made with the [tool that reuses the existing native runtime](packaging/README.md#python-코드-수정판-만들기).
 
-## 구현 참고
+The native Android build of 0.3.0 hit an error while saving the Gradle cache after the APK had been created. Later Python-only releases reuse the verified native runtime, and the signature and contents of the released APK are checked.
 
-[REA 6.8.0](https://github.com/morluto/rea)의 브라우저 조사 도구로 [Evernote 한국어 공개 사이트](https://evernote.com/ko-kr)를 읽었습니다. 공개 기능 안내의 노트북, 태그, 검색, 오프라인 편집과 동기화 흐름을 바탕으로 여백을 구현했습니다.
+## Repository layout
 
-## 라이선스
+| Path | Contents |
+|---|---|
+| `main.py` | Entry point |
+| `yeobaek/app.py` | Screens, editing, menus, sync schedule |
+| `yeobaek/store.py` | SQLite store, revisions, attachments |
+| `yeobaek/drive.py` | Google login (desktop) and Drive sync |
+| `yeobaek/notes.py` | Search syntax, import, templates |
+| `yeobaek/previews.py` | PDF and table previews |
+| `yeobaek/exports.py` | ZIP export and safe file writing |
+| `mobile_auth/` | Flet extension for Google login and PDF previews on Android and iOS |
+| `packaging/` | Tools that build and check the installers, validation record |
+| `tests/` | Regression tests |
+| `docs/images/` | Pictures on this page |
 
-[MIT](LICENSE). 설치 파일에 함께 들어 있는 Flet, Python, PDFium 같은 외부 구성 요소에는 각자의 라이선스가 적용됩니다.
+## Tests and what was verified
+
+The 72 regression tests of 0.4.0 passed on Windows, macOS and Linux with Python 3.12. On Windows and Linux the installed code was also used to check the relative links, original bytes and file writing of the attachment ZIP, PDF images and Excel cells. See the [validation record and its scope](packaging/VALIDATION-0.4.0.md) (in Korean).
+
+- On GitHub Actions, `Tests` runs the regression tests on the three systems at every push. When a release is published, `Installer smoke tests` installs, runs, uninstalls and reinstalls the Windows x64 and Ubuntu AMD64 installers.
+- Between a Mac and an Ubuntu virtual machine, PDF and Excel files were sent both ways through the real Google Drive, and the original bytes, PDF images and Excel cells were compared. This was done with 0.3.0. Version 0.4.0 uses the same protocol, and its error recovery was tested with simulated HTTP.
+- Drive sync between real Android and iPhone devices is not verified. The app has not been run on a physical phone.
+- The Mac app of 0.4.0 was checked up to the start of the process. Its new buttons were not clicked by hand.
+- For Linux ARM64, only the included code and package structure of 0.4.0 were checked.
+
+## Limits
+
+- The screens are in Korean only.
+- There is no ready-made Google login for everyone. To sync, you need your own Google Cloud project and OAuth client.
+- On desktop you have to press **Drive 연결** (Connect Drive) after every restart.
+- The database and the backup files are not encrypted.
+- Attachments are limited to 64 MiB each. The Excel preview does not open files that unpack to more than 256 MiB.
+- Table previews are read-only. For the `.xlsx` family they show formulas instead of the calculated results.
+- The preview does not show images inserted with `![...](...)`. Attach images as files instead.
+- There is no code signature, no Apple notarisation and no automatic update.
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| A formula appears as plain `$...$` text | Put a space before and after it. For a formula on its own lines, `$$` must be on separate lines |
+| A PDF appears as text instead of a picture | When running from source, check that you installed with `--extra desktop-preview` |
+| "이 기기에 파일이 아직 없습니다" (the file is not on this device yet) | The attachment has not been received. Connect to Drive and sync |
+| "이 기기에 이미 연결했던 Google 계정이 있습니다" (this device was already connected to a Google account) | Connect with the first account again. To use another account, separate the data folder with `YEOBAEK_DATA_DIR` |
+| The sync status says "다시 연결 필요" (reconnect needed) | The authorisation has ended. Press **Drive 연결** (Connect Drive) again |
+| Google login refuses access | While the Google project is in testing, the account must be registered as a test user |
+
+If that does not help, open an [issue](https://github.com/jongsu-king/yeobaek/issues) with your operating system, the app version and what happened. Do not post note contents, the OAuth JSON or the database file.
+
+## Changes
+
+- **0.4.0**: **노트 메뉴 → 첨부와 함께 ZIP 내보내기** (Export as ZIP with attachments); in the unpacked folder, `note.md` refers to the files in `attachments/` by relative paths. Zoom, move and reset for PDF pages and images. Find in text, with shortcuts. On desktop, backups and saved files are completed as a temporary file before they replace the old one, and attachments are checked for integrity on reading. Damaged local attachments are repaired at the next sync.
+- **0.3.1**: closing the desktop window saves pending changes first. If the Google authorisation expires while attachments are being sent, the app goes through the existing mobile login renewal and syncs again. Better previews for Excel files with wrong row and column ranges, Korean CP949 CSV/TSV files and long cells.
+- **0.3.0**: attachments of any type (up to 64 MiB each) with previews inside the note, and `is:file` in the search. Attachments are included in Drive sync and in the full backup. LaTeX formulas.
+- **0.2.0**: templates for meeting minutes, experiment records and a daily log, views for open tasks and notes without a notebook, renaming notebooks, duplicating notes, importing several Markdown and text files, restoring from the revision history, combined search conditions.
+
+## Implementation note
+
+The browser research tool of [REA 6.8.0](https://github.com/morluto/rea) was used to read the [public Korean site of Evernote](https://evernote.com/ko-kr). Yeobaek was built from the flow described in its public feature pages: notebooks, tags, search, offline editing and sync.
+
+## License
+
+[MIT](LICENSE). External components inside the installers, such as Flet, Python and PDFium, are under their own licenses.

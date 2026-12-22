@@ -17,7 +17,7 @@ Ubuntu 22.04와 Debian 12 이상에서는 컴퓨터의 아키텍처에 맞는 �
 sudo apt install ./yeobaek_0.4.0_amd64.deb
 ```
 
-구글 드라이브에 연결할 때는 데스크톱 OAuth JSON을 선택하세요. 계정 설정과 메모는 앱을 실행할 기기에서 관리합니다. [Google Drive 설정 안내](../README.md#google-drive-설정)
+구글 드라이브에 연결할 때는 데스크톱 OAuth JSON을 선택하세요. 계정 설정과 메모는 앱을 실행할 기기에서 관리합니다. [Google Drive 설정 안내](../README.ko.md#google-drive-설정)
 
 [Flet 릴리스](https://github.com/flet-dev/flet/releases/tag/v1.1.2) · [Python 런타임 릴리스](https://github.com/astral-sh/python-build-standalone/releases/tag/20261110) · [NSIS](https://nsis.sourceforge.io/)
 
