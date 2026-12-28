@@ -10,7 +10,7 @@ A personal notes app with notebooks, tags, favourites, search in titles and text
 
 ![The app window: views, notebooks and tags on the left, the note list in the middle, and a rendered note with formulas, a table and a checklist on the right](docs/images/latex-preview-en.png)
 
-*Preview of a note with LaTeX formulas, a table and a checklist. All pictures on this page show version 0.4.0 run from source, opened in a browser with notes made for this demonstration. For these pictures the labels were translated into English in a temporary copy; the app itself shows them in Korean.*
+*Preview of a note with LaTeX formulas, a table and a checklist. All pictures on this page show the English screens of the current source, opened in a browser with notes made for this demonstration.*
 
 **Contents:** [What it does](#what-it-does) · [Installers](#installers) · [Running from source](#running-from-source) · [Using it](#using-it) · [Google Drive setup](#google-drive-setup) · [How it works](#how-it-works) · [Data and file formats](#data-and-file-formats) · [Packaging](#packaging) · [Repository layout](#repository-layout) · [Tests and what was verified](#tests-and-what-was-verified) · [Limits](#limits) · [Troubleshooting](#troubleshooting) · [Changes](#changes) · [License](#license)
 
@@ -24,7 +24,7 @@ A personal notes app with notebooks, tags, favourites, search in titles and text
 - **Sync:** devices are kept in step through the app's own folder in Google Drive. If the same note was changed in two places, both versions are kept and you choose.
 - **Export:** Markdown, a ZIP with the attachments, and a full JSON backup. Markdown files, text files and backups can be imported.
 
-The app's screens are in Korean only. This page gives the English meaning next to the Korean labels.
+The screens are in English and Korean. The app starts in Korean if Korean is the first language of the operating system, and in English otherwise. You can change this under **Settings and backup → Language**; the choice is kept on that device. The 0.4.0 installers were made before the English screens and show Korean only, so for now [run the app from source](#running-from-source) to use it in English.
 
 ## Installers
 
@@ -68,7 +68,7 @@ The regression tests run without opening a window:
 
 ```text
 $ uv run python -m unittest discover -s tests
-Ran 72 tests in 0.524s
+Ran 94 tests in 0.580s
 
 OK
 ```
@@ -83,7 +83,7 @@ Installers you build yourself are written to `dist`. See the [Windows and Linux 
 
 *The editor. The tools are, from the left: preview, attach, formula, bold, italic, heading, list, checklist, quote and code.*
 
-Changes are saved a little over half a second after you stop typing. When you close the desktop window, pending changes are saved first; if saving fails, the window and your text stay. **미리보기** (Preview) renders the Markdown. Clicking a checkbox in the preview changes `[ ]` and `[x]` in the text.
+Changes are saved a little over half a second after you stop typing. When you close the desktop window, pending changes are saved first; if saving fails, the window and your text stay. **Preview** renders the Markdown. Clicking a checkbox in the preview changes `[ ]` and `[x]` in the text.
 
 Insert LaTeX with the ∑ button, or type it in the text, as in `$E=mc^2$`. For a formula on its own lines, put `$$` on separate lines before and after it. Leave a space on both sides of inline formulas. If a letter follows the closing `$` directly, or a formula stands alone inside parentheses, it stays as plain text. Formulas inside checklist items are not rendered either.
 
@@ -123,25 +123,25 @@ Attach files with the paper-clip button at the top of the note. Click the name o
 | `is:pinned`, `is:task`, `is:file` | Favourites, notes with open tasks, notes with attachments |
 | `-tag:archive` | A `-` in front excludes the condition |
 
-Upper and lower case, and full-width and half-width characters, are treated as equal. **노트 메뉴 → 본문에서 찾기** (Note menu → Find in text) searches the note that is open.
+Upper and lower case, and full-width and half-width characters, are treated as equal. **Note menu → Find in note** searches the note that is open.
 
 ### Note menu
 
-![The note menu with find in text, revision history, duplicate, export as Markdown, export as ZIP with attachments, and move to trash](docs/images/note-menu-en.png)
+![The note menu with find in note, revision history, duplicate, export as Markdown, export as ZIP with attachments, and move to trash](docs/images/note-menu-en.png)
 
 *The menu behind the … at the top right of a note.*
 
 | Item | What it does |
 |---|---|
-| 본문에서 찾기 (Find in text) | Searches the open note. Enter selects the match in the text |
-| 수정 기록 (Revision history) | Shows up to the 50 latest versions and restores one. A restore is itself saved as a new revision |
-| 노트 복제 (Duplicate) | Makes a new note with the same contents |
-| Markdown으로 내보내기 (Export as Markdown) | Saves the text as an `.md` file |
-| 첨부와 함께 ZIP 내보내기 (Export as ZIP with attachments) | Saves the Markdown together with the original attachments. Tells you before exporting if a file is missing or damaged |
-| 휴지통으로 이동 (Move to trash) | Moves the note to the trash. In the trash this becomes Restore |
-| 충돌한 버전 보기 (Show conflicting versions) | Appears only after simultaneous changes. Choose the version to use or copy one as a separate note |
+| Find in note | Searches the open note. Enter selects the match in the text |
+| Revision history | Shows up to the 50 latest versions and restores one. A restore is itself saved as a new revision |
+| Duplicate note | Makes a new note with the same contents |
+| Export as Markdown | Saves the text as an `.md` file |
+| Export as ZIP with attachments | Saves the Markdown together with the original attachments. Tells you before exporting if a file is missing or damaged |
+| Move to trash | Moves the note to the trash. In the trash this becomes **Restore from trash** |
+| Show conflicting versions | Appears only after simultaneous changes. Choose the version to use or copy one as a separate note |
 
-**설정 및 백업** (Settings and backup) at the bottom left imports Markdown and text notes (several files at once), saves a backup of all notes, and imports a backup file.
+**Settings and backup** at the bottom left changes the language, imports Markdown and text notes (several files at once), saves a backup of all notes, and imports a backup file.
 
 ### Keyboard shortcuts
 
@@ -150,7 +150,7 @@ Upper and lower case, and full-width and half-width characters, are treated as e
 | `Ctrl/Cmd+N` | New note |
 | `Ctrl/Cmd+S` | Save now |
 | `Ctrl/Cmd+K` | Go to the note search box |
-| `Ctrl/Cmd+F` | Find in text |
+| `Ctrl/Cmd+F` | Find in note |
 | `F3` or `Ctrl/Cmd+G` | Next match |
 | `Shift+F3` or `Ctrl/Cmd+Shift+G` | Previous match |
 | `Escape` | Close find |
@@ -165,17 +165,17 @@ Upper and lower case, and full-width and half-width characters, are treated as e
 
 Sync is optional. Without it, notes are stored only on the device.
 
-Use the same Google account and OAuth clients of the same Google Cloud project on every device. The revision history of the notes is stored in Drive's [app data folder](https://developers.google.com/workspace/drive/api/guides/appdata). If simultaneous changes are found, use **노트 메뉴 → 충돌한 버전 보기** (Note menu → Show conflicting versions) to choose a version or copy one as a separate note.
+Use the same Google account and OAuth clients of the same Google Cloud project on every device. The revision history of the notes is stored in Drive's [app data folder](https://developers.google.com/workspace/drive/api/guides/appdata). If simultaneous changes are found, use **Note menu → Show conflicting versions** to choose a version or copy one as a separate note.
 
 1. Create a project in the [Google Cloud console](https://console.cloud.google.com/) and enable the Google Drive API.
 2. In the Google Auth Platform, set the app name, the audience and the test users. The data access scope is `https://www.googleapis.com/auth/drive.appdata`.
 3. For Mac, Windows and Linux, create an OAuth client of the type **Desktop app** and download its JSON.
-4. In the app, choose **Google Drive → Drive 연결** (Connect Drive), select the JSON, and allow access in the system browser. You can also give the path of the file in `YEOBAEK_GOOGLE_CLIENT_JSON`.
+4. In the app, choose **Google Drive → Connect Drive**, select the JSON, and allow access in the system browser. You can also give the path of the file in `YEOBAEK_GOOGLE_CLIENT_JSON`.
 5. Android and iOS need an OAuth client and a build configuration for each platform. See the [mobile setup](mobile_auth/README.md) (in Korean).
 
 The mobile builds in the release were made with a Google OAuth configuration for development. While that Google project is in testing, only registered test users can log in. To use the mobile app with your own Google account and project, apply the settings above and build it again.
 
-A connected app requests a sync after saving and checks Drive for changes every 30 seconds. It retries after temporary network errors, and if some records on the server cannot be read, the sync status shows how many. The desktop app remembers the location of the OAuth JSON used last. Tokens are kept in memory while the app runs, so press **Drive 연결** (Connect Drive) again after a restart.
+A connected app requests a sync after saving and checks Drive for changes every 30 seconds. It retries after temporary network errors, and if some records on the server cannot be read, the sync status shows how many. The desktop app remembers the location of the OAuth JSON used last. Tokens are kept in memory while the app runs, so press **Connect Drive** again after a restart.
 
 ## How it works
 
@@ -257,10 +257,11 @@ The native Android build of 0.3.0 hit an error while saving the Gradle cache aft
 | `yeobaek/notes.py` | Search syntax, import, templates |
 | `yeobaek/previews.py` | PDF and table previews |
 | `yeobaek/exports.py` | ZIP export and safe file writing |
+| `yeobaek/i18n.py` | Every text of the screens in Korean and English |
 | `mobile_auth/` | Flet extension for Google login and PDF previews on Android and iOS |
 | `packaging/` | Tools that build and check the installers, validation record |
 | `tests/` | Regression tests |
-| `docs/images/` | Pictures in the two READMEs (`-en`: labels translated into English) |
+| `docs/images/` | Pictures in the two READMEs (`-en`: English screens, `-ko`: Korean screens) |
 
 ## Tests and what was verified
 
@@ -274,9 +275,9 @@ The 72 regression tests of 0.4.0 passed on Windows, macOS and Linux with Python 
 
 ## Limits
 
-- The screens are in Korean only.
+- The 0.4.0 installers show Korean only. The English screens are in the source and not in an installer yet.
 - There is no ready-made Google login for everyone. To sync, you need your own Google Cloud project and OAuth client.
-- On desktop you have to press **Drive 연결** (Connect Drive) after every restart.
+- On desktop you have to press **Connect Drive** after every restart.
 - The database and the backup files are not encrypted.
 - Attachments are limited to 64 MiB each. The Excel preview does not open files that unpack to more than 256 MiB.
 - Table previews are read-only. For the `.xlsx` family they show formulas instead of the calculated results.
@@ -289,16 +290,17 @@ The 72 regression tests of 0.4.0 passed on Windows, macOS and Linux with Python 
 |---|---|
 | A formula appears as plain `$...$` text | Put a space before and after it. For a formula on its own lines, `$$` must be on separate lines |
 | A PDF appears as text instead of a picture | When running from source, check that you installed with `--extra desktop-preview` |
-| "이 기기에 파일이 아직 없습니다" (the file is not on this device yet) | The attachment has not been received. Connect to Drive and sync |
-| "이 기기에 이미 연결했던 Google 계정이 있습니다" (this device was already connected to a Google account) | Connect with the first account again. To use another account, separate the data folder with `YEOBAEK_DATA_DIR` |
-| The sync status says "다시 연결 필요" (reconnect needed) | The authorisation has ended. Press **Drive 연결** (Connect Drive) again |
+| "This file is not on this device yet" | The attachment has not been received. Connect to Drive and sync |
+| "This device was already connected to a Google account" | Connect with the first account again. To use another account, separate the data folder with `YEOBAEK_DATA_DIR` |
+| The sync status says "Reconnect needed" | The authorisation has ended. Press **Connect Drive** again |
 | Google login refuses access | While the Google project is in testing, the account must be registered as a test user |
 
 If that does not help, open an [issue](https://github.com/jongsu-king/yeobaek/issues) with your operating system, the app version and what happened. Do not post note contents, the OAuth JSON or the database file.
 
 ## Changes
 
-- **0.4.0**: **노트 메뉴 → 첨부와 함께 ZIP 내보내기** (Export as ZIP with attachments); in the unpacked folder, `note.md` refers to the files in `attachments/` by relative paths. Zoom, move and reset for PDF pages and images. Find in text, with shortcuts. On desktop, backups and saved files are completed as a temporary file before they replace the old one, and attachments are checked for integrity on reading. Damaged local attachments are repaired at the next sync.
+- **Not released yet**: English screens, chosen from the language of the operating system or under **Settings and backup → Language**. Notes, backups and the sync format are unchanged.
+- **0.4.0**: **Note menu → Export as ZIP with attachments**; in the unpacked folder, `note.md` refers to the files in `attachments/` by relative paths. Zoom, move and reset for PDF pages and images. Find in note, with shortcuts. On desktop, backups and saved files are completed as a temporary file before they replace the old one, and attachments are checked for integrity on reading. Damaged local attachments are repaired at the next sync.
 - **0.3.1**: closing the desktop window saves pending changes first. If the Google authorisation expires while attachments are being sent, the app goes through the existing mobile login renewal and syncs again. Better previews for Excel files with wrong row and column ranges, Korean CP949 CSV/TSV files and long cells.
 - **0.3.0**: attachments of any type (up to 64 MiB each) with previews inside the note, and `is:file` in the search. Attachments are included in Drive sync and in the full backup. LaTeX formulas.
 - **0.2.0**: templates for meeting minutes, experiment records and a daily log, views for open tasks and notes without a notebook, renaming notebooks, duplicating notes, importing several Markdown and text files, restoring from the revision history, combined search conditions.
