@@ -27,6 +27,7 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_ope
 
 import certifi
 
+from .i18n import t
 from .store import ATTACHMENT_MAX_BYTES
 
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata"
@@ -92,7 +93,7 @@ class DesktopClient:
             if not isinstance(client_secret, str):
                 raise ValueError
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            raise AuthenticationError("Google Cloud의 데스크톱 앱 OAuth 클라이언트 JSON을 선택하세요.") from None
+            raise AuthenticationError(t("login.choose_client")) from None
         return cls(client_id, client_secret)
 
 
@@ -127,9 +128,9 @@ def _read_json(body: bytes) -> dict:
     try:
         result = json.loads(body)
     except (ValueError, RecursionError):
-        raise DriveError("Google 드라이브에서 받은 데이터를 읽을 수 없습니다.") from None
+        raise DriveError(t("remote.unreadable")) from None
     if not isinstance(result, dict):
-        raise DriveError("Google 드라이브 데이터의 형식이 올바르지 않습니다.")
+        raise DriveError(t("remote.bad_data"))
     return result
 
 
@@ -171,21 +172,21 @@ def _request_once(url: str, *, method: str, data: bytes | None, headers: dict | 
             if not isinstance(response, HTTPError) or status in accepted:
                 body = response.read() if response_limit is None else response.read(response_limit + 1)
                 if response_limit is not None and len(body) > response_limit:
-                    raise DriveError("Drive에 있는 첨부 파일이 64 MiB를 초과합니다.")
+                    raise DriveError(t("remote.attachment_too_large"))
                 return status, response.headers, body
             rate_limited = status == 429 or (status == 403 and _rate_limited(response))
             retry_after = _retry_after(response.headers.get("Retry-After"))
     except (URLError, OSError, HTTPException):
-        raise DriveError("Google에 접속할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도하세요.",
+        raise DriveError(t("remote.no_connection"),
                          retryable=True) from None
     if status == 401:
-        raise AuthenticationError("Google 연결이 만료되었습니다. 다시 연결하세요.", status)
+        raise AuthenticationError(t("login.expired"), status)
     messages = {
-        403: "Google 드라이브 접근이 거부되었습니다. Drive API 설정과 계정 권한을 확인하세요.",
-        404: "Google 드라이브 동기화 파일을 찾을 수 없습니다. 다시 동기화하세요.",
+        403: t("remote.forbidden"),
+        404: t("remote.not_found"),
     }
-    message = ("Google 드라이브 요청이 많습니다. 잠시 후 다시 동기화하세요." if rate_limited
-               else messages.get(status, f"Google 요청에 실패했습니다 ({status}). 다시 시도하세요."))
+    message = (t("remote.too_many_requests") if rate_limited
+               else messages.get(status, t("remote.failed", status=status)))
     raise DriveError(message, status, retryable=rate_limited or status in _RETRYABLE_STATUS,
                      retry_after=retry_after)
 
@@ -215,16 +216,16 @@ def _token_request(client: DesktopClient, **parameters) -> dict:
     )
     token = _read_json(body)
     if not token.get("access_token"):
-        raise AuthenticationError("Google 로그인 정보를 확인할 수 없습니다. 계정과 OAuth 설정을 확인한 뒤 다시 연결하세요.")
+        raise AuthenticationError(t("login.not_confirmed"))
     scopes = token.get("scope", DRIVE_SCOPE)
     if not isinstance(scopes, str) or DRIVE_SCOPE not in scopes.split():
-        raise AuthenticationError("Google 드라이브 앱 데이터 권한을 허용한 뒤 다시 연결하세요.")
+        raise AuthenticationError(t("login.scope_missing"))
     return token
 
 
 def _desktop_token(client: DesktopClient) -> dict:
     if sys.platform in {"ios", "android"} or hasattr(sys, "getandroidapilevel") or "ANDROID_ARGUMENT" in os.environ:
-        raise AuthenticationError("모바일에서는 해당 기기의 Google 로그인 연결이 필요합니다.")
+        raise AuthenticationError(t("login.mobile_only"))
 
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
@@ -242,24 +243,24 @@ def _desktop_token(client: DesktopClient) -> dict:
         def do_GET(self):
             target = urlsplit(self.path)
             if target.path != "/":
-                self.reply(404, "여백 로그인 주소가 아닙니다.")
+                self.reply(404, t("login.wrong_address"))
                 return
             try:
                 values = parse_qs(target.query, max_num_fields=20)
             except ValueError:
-                self.reply(400, "로그인 응답의 형식이 올바르지 않습니다.")
+                self.reply(400, t("login.bad_response"))
                 return
             states = values.get("state", [])
             if len(states) != 1 or not hmac.compare_digest(states[0].encode(), state.encode()):
-                self.reply(400, "로그인 요청을 확인할 수 없습니다. 여백에서 다시 시도하세요.")
+                self.reply(400, t("login.bad_state"))
                 return
             codes = values.get("code", [])
             if len(codes) == 1 and "error" not in values:
                 received["code"] = codes[0]
-                self.reply(200, "Google 로그인 응답을 여백에 전달했습니다. 이 창을 닫고 앱으로 돌아가세요.")
+                self.reply(200, t("login.done"))
             else:
-                received["error"] = "Google 드라이브 권한이 허용되지 않았습니다."
-                self.reply(400, "Google 권한이 허용되지 않았습니다. 여백에서 다시 시도할 수 있습니다.")
+                received["error"] = t("login.denied")
+                self.reply(400, t("login.denied_page"))
 
         def reply(self, status, message):
             body = message.encode()
@@ -277,7 +278,7 @@ def _desktop_token(client: DesktopClient) -> dict:
     try:
         server = HTTPServer(("127.0.0.1", 0), Callback)
     except OSError:
-        raise AuthenticationError("Google 로그인 응답을 받을 로컬 포트를 열 수 없습니다.") from None
+        raise AuthenticationError(t("login.no_port")) from None
     with server:
         server.timeout = 0.5
         redirect_uri = f"http://127.0.0.1:{server.server_port}/"
@@ -287,13 +288,13 @@ def _desktop_token(client: DesktopClient) -> dict:
             access_type="offline", prompt="select_account consent",
         )
         if not webbrowser.open(consent_url, new=1):
-            raise AuthenticationError("기본 브라우저를 열 수 없습니다. 시스템의 기본 브라우저 설정을 확인하세요.")
+            raise AuthenticationError(t("login.no_browser"))
         deadline = time.monotonic() + 180
         while not received and time.monotonic() < deadline:
             server.handle_request()
 
     if "code" not in received:
-        raise AuthenticationError(received.get("error", "Google 로그인 시간이 초과되었습니다. 다시 연결하세요."))
+        raise AuthenticationError(received.get("error", t("login.timed_out")))
     return _token_request(
         client, code=received["code"], redirect_uri=redirect_uri,
         grant_type="authorization_code", code_verifier=verifier,
@@ -328,11 +329,11 @@ def _batch_operations(content: bytes, properties: dict) -> list[dict]:
     if (batch.get("version") != 1 or not batch_key or batch.get("id") != batch_key
             or not isinstance(operations, list) or not 1 <= len(operations) <= MAX_BATCH_OPERATIONS
             or (checksum is not None and checksum != hashlib.sha256(content).hexdigest())):
-        raise ValueError("Google 드라이브 동기화 파일의 형식이 올바르지 않습니다.")
+        raise ValueError(t("remote.bad_sync_file"))
     if not all(isinstance(op, dict) and isinstance(op.get("id"), str) for op in operations):
-        raise ValueError("Google 드라이브 수정 기록 ID가 없습니다.")
+        raise ValueError(t("remote.no_revision_id"))
     if _batch_key(operations) != batch_key:
-        raise ValueError("Google 드라이브 수정 기록 ID가 일치하지 않습니다.")
+        raise ValueError(t("remote.wrong_revision_ids"))
     return operations
 
 
@@ -383,7 +384,7 @@ class DriveSession:
         with self._lock:
             account = self._get_account(access_token)
             if not self._store.bind_drive_account(account.key):
-                raise AuthenticationError("이 기기에 이미 연결했던 Google 계정이 있습니다. 같은 계정으로 다시 연결하세요.")
+                raise AuthenticationError(t("login.other_account_bound"))
             self._set_token(access_token, expires_in)
             self._refresh = refresh
             self.account = account
@@ -400,7 +401,7 @@ class DriveSession:
         """Pull and acknowledge Drive revisions, then send pending local revisions."""
         with self._lock:
             if not self.account:
-                raise AuthenticationError("Google 드라이브에 먼저 연결하세요.")
+                raise AuthenticationError(t("login.connect_first"))
             account_key = self.account.key
             downloaded, unreadable = self._download(account_key)
             uploaded = 0
@@ -412,21 +413,21 @@ class DriveSession:
     @staticmethod
     def _get_account(token: str) -> DriveAccount:
         if not isinstance(token, str) or not token or not token.isascii() or any(char.isspace() for char in token):
-            raise AuthenticationError("Google 액세스 토큰의 형식이 올바르지 않습니다.")
+            raise AuthenticationError(t("login.bad_token"))
         _, _, body = _request(
             _url(f"{DRIVE_URL}/about", fields="user(permissionId,displayName,emailAddress)"),
             headers={"Authorization": f"Bearer {token}"},
         )
         user = _read_json(body).get("user")
         if not isinstance(user, dict) or not isinstance(user.get("permissionId"), str) or not user["permissionId"]:
-            raise AuthenticationError("연결한 Google 계정을 확인할 수 없습니다.")
+            raise AuthenticationError(t("login.unknown_account"))
         return DriveAccount(user["permissionId"], user.get("displayName", ""), user.get("emailAddress", ""))
 
     def _set_token(self, token: str, expires_in: int) -> None:
         try:
             lifetime = max(1, int(expires_in))
         except (TypeError, ValueError, OverflowError):
-            raise AuthenticationError("Google 연결 유효 시간을 확인할 수 없습니다.") from None
+            raise AuthenticationError(t("login.bad_lifetime")) from None
         self._token = token
         self._expires_at = time.monotonic() + max(1, lifetime - 30)
 
@@ -435,11 +436,11 @@ class DriveSession:
             return self._token
         if not self._refresh or not self.account:
             self.disconnect()
-            raise AuthenticationError("Google 연결이 만료되었습니다. 다시 연결하세요.")
+            raise AuthenticationError(t("login.expired"))
         try:
             token, expires = self._refresh()
             if self._get_account(token).key != self.account.key:
-                raise AuthenticationError("Google 로그인 계정이 달라졌습니다. 같은 계정으로 다시 연결하세요.")
+                raise AuthenticationError(t("login.account_changed"))
             self._set_token(token, expires)
         except AuthenticationError:
             self.disconnect()
@@ -489,7 +490,7 @@ class DriveSession:
             if not next_page:
                 return
             if not isinstance(next_page, str) or next_page in page_tokens:
-                raise DriveError("Google 드라이브 파일 목록을 끝까지 확인할 수 없습니다. 다시 동기화하세요.")
+                raise DriveError(t("remote.incomplete_list"))
             page_tokens.add(next_page)
             params["pageToken"] = next_page
 
@@ -545,7 +546,7 @@ class DriveSession:
         _, _, body = self._drive_request(_url(f"{DRIVE_URL}/files/generateIds", count=1, space="appDataFolder", type="files"))
         generated = _read_json(body).get("ids", [])
         if not generated:
-            raise DriveError("Google 드라이브에서 파일 ID를 발급받지 못했습니다.")
+            raise DriveError(t("remote.no_file_id"))
         return self._store.drive_upload_id(account_key, batch_key, generated[0])
 
     def _upload(self, account_key: str, operations: list[dict]) -> int:
@@ -571,7 +572,7 @@ class DriveSession:
         if status == 409:
             if not self._uploaded_operations_match(file_id, key, operations):
                 self._store.clear_drive_upload_id(account_key, key, file_id)
-                raise DriveError("Drive에 있는 기록이 이 기기의 업로드와 다릅니다. 다시 동기화하세요.")
+                raise DriveError(t("remote.different_record"))
         self._store.mark_uploaded(ids, account_key)
         self._store.clear_drive_upload_id(account_key, key, file_id)
         return len(ids)
@@ -653,7 +654,7 @@ class DriveSession:
     def _upload_attachment(self, account_key: str, digest: str, md5: str) -> None:
         payload = self._store.attachment(digest)
         if payload is None or hashlib.sha256(payload).hexdigest() != digest:
-            raise DriveError("기기의 첨부 파일을 확인할 수 없습니다.")
+            raise DriveError(t("remote.local_attachment"))
         key = f"attachment:{WORKSPACE_VERSION}:{digest}"
         file_id = self._reserved_upload(account_key, key)
         properties = self._attachment_properties(digest)
@@ -670,7 +671,7 @@ class DriveSession:
             file = _read_json(body)
             if file.get("appProperties") != properties or not self._attachment_matches(file, digest, md5):
                 self._store.clear_drive_upload_id(account_key, key, file_id)
-                raise DriveError("Drive에 있는 첨부 파일이 이 기기의 파일과 다릅니다.")
+                raise DriveError(t("remote.different_attachment"))
         self._store.clear_drive_upload_id(account_key, key, file_id)
 
     def _upload_multipart(self, metadata: bytes, payload: bytes, content_type: str = JSON_TYPE) -> int:
@@ -694,7 +695,7 @@ class DriveSession:
             return status
         location = headers.get("Location", "")
         if not location.startswith(f"{UPLOAD_URL}?"):
-            raise DriveError("Google 드라이브의 대용량 업로드 주소를 확인할 수 없습니다.")
+            raise DriveError(t("remote.no_upload_address"))
         size = len(payload)
         start = 0
         for attempt in range(3):
@@ -721,5 +722,5 @@ class DriveSession:
                 continue
             match = re.fullmatch(r"bytes=0-(\d+)", received)
             if match is None or (start := int(match[1]) + 1) >= size:
-                raise DriveError("Drive에서 받은 업로드 진행 위치가 올바르지 않습니다.")
-        raise DriveError("Drive 업로드를 아직 완료하지 못했습니다. 다시 동기화하세요.")
+                raise DriveError(t("remote.bad_upload_position"))
+        raise DriveError(t("remote.upload_incomplete"))

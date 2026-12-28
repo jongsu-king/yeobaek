@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 from urllib.parse import quote
 
+from .i18n import t
 from .notes import attachment_filename, attachment_links
 from .store import ATTACHMENT_MAX_BYTES
 
@@ -159,7 +160,7 @@ def export_note_zip(note, read_attachment):
     Missing or corrupt attachments raise before an archive can be returned.
     """
     body = note["body"]
-    title = note["title"].strip() or "제목 없는 노트"
+    title = note["title"].strip() or t("note.untitled")
     output = io.BytesIO()
     pieces = []
     cursor = 0
@@ -170,11 +171,11 @@ def export_note_zip(note, read_attachment):
             if destination not in written:
                 content = read_attachment(digest)
                 if content is None:
-                    raise ValueError(f"{name} 파일이 이 기기에 없습니다. Google Drive 동기화 후 다시 내보내세요.")
+                    raise ValueError(t("export.missing", name=name))
                 if not isinstance(content, bytes) or len(content) > ATTACHMENT_MAX_BYTES:
-                    raise ValueError(f"{name} 첨부 파일을 내보낼 수 없습니다.")
+                    raise ValueError(t("export.not_possible", name=name))
                 if hashlib.sha256(content).hexdigest() != digest:
-                    raise ValueError(f"{name} 첨부 파일의 내용이 저장된 ID와 일치하지 않습니다.")
+                    raise ValueError(t("export.damaged", name=name))
                 archive.writestr(destination, content)
                 written.add(destination)
             link = reference[:reference.rfind("](") + 2] + quote(destination, safe="/") + ")"

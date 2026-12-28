@@ -5,6 +5,8 @@ import unicodedata
 from datetime import date
 from pathlib import Path
 
+from .i18n import t
+
 _QUERY_PART = re.compile(r'(?:[^\s"]|"[^"]*")+|[^\s]+')
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _TASK = re.compile(r"^( {0,3}[-+*] \[)([ xX])(\] )(.*)$")
@@ -95,7 +97,7 @@ def attachment_filename(name):
     base = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", base).strip().rstrip(".")
     if re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", base, re.IGNORECASE):
         base = "_" + base
-    return base or "첨부 파일"
+    return base or t("attachment.default_name")
 
 
 def read_note(name, raw):
@@ -104,9 +106,9 @@ def read_note(name, raw):
     try:
         body = raw.decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
     except UnicodeError as exc:
-        raise ValueError(f"{name}의 문자 인코딩을 읽을 수 없어요. UTF-8 파일을 선택해 주세요.") from exc
+        raise ValueError(t("import.bad_encoding", name=name)) from exc
     if "\x00" in body:
-        raise ValueError(f"{name}은 텍스트 파일로 읽을 수 없어요.")
+        raise ValueError(t("import.not_text", name=name))
     title = Path(name).stem
     if Path(name).suffix.lower() in (".md", ".markdown"):
         first, _, rest = body.lstrip("\n").partition("\n")
@@ -118,15 +120,15 @@ def read_note(name, raw):
 
 
 TEMPLATES = {
-    "daily": ("오늘의 기록", "## 오늘 한 일\n\n\n## 떠오른 생각\n\n\n## 다음 할 일\n\n- [ ] "),
-    "meeting": ("회의록", "## 안건\n\n\n## 논의 내용\n\n\n## 결정 사항\n\n\n## 할 일\n\n- [ ] "),
-    "research": ("실험 기록", "## 목적\n\n\n## 시료 및 조건\n\n\n## 관찰 결과\n\n\n## 다음 확인 사항\n\n- [ ] "),
-    "tasks": ("할 일 목록", "- [ ] \n- [ ] \n- [ ] "),
+    "daily": ("template.daily", "template.daily_body"),
+    "meeting": ("template.meeting", "template.meeting_body"),
+    "research": ("template.research", "template.research_body"),
+    "tasks": ("template.tasks", "template.tasks_body"),
 }
 
 
 def template_note(key):
-    title, body = TEMPLATES[key]
+    title, body = (t(name) for name in TEMPLATES[key])
     if key in ("daily", "meeting", "research"):
         title = f"{date.today().isoformat()} {title}"
     return {"title": title, "body": body}

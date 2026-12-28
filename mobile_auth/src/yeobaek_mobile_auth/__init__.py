@@ -39,7 +39,7 @@ class MobilePdfPreview(ft.Service):
         )
         if (not isinstance(result, (list, tuple)) or len(result) != 2
                 or not isinstance(result[0], bytes) or type(result[1]) is not int):
-            raise ValueError("PDF 페이지를 읽을 수 없습니다.")
+            raise ValueError("The PDF page could not be read.")
         return result[0], result[1]
 
 

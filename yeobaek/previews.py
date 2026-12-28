@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
 
+from .i18n import t
+
 _PDFIUM_LOCK = threading.Lock()
 _CSV_LOCK = threading.Lock()
 _XLSX = {".xlsx", ".xlsm", ".xltx", ".xltm"}
@@ -81,12 +83,12 @@ def raster_pdf_page(data, index, width=920):
             try:
                 page_width, page_height = page.get_size()
                 if not all(math.isfinite(value) and value > 0 for value in (page_width, page_height)):
-                    raise ValueError("PDF 페이지의 크기를 읽을 수 없어요.")
+                    raise ValueError(t("pdf.bad_size"))
                 scale = min(width / page_width, 1360 / page_height, 2)
                 bitmap = page.render(scale=scale, rev_byteorder=True)
                 try:
                     if bitmap.mode != "RGB":
-                        raise ValueError("PDF 페이지의 색상 형식을 읽을 수 없어요.")
+                        raise ValueError(t("pdf.bad_colors"))
                     return PDFPage(count, png=_bitmap_png(bitmap))
                 finally:
                     bitmap.close()
@@ -99,7 +101,7 @@ def text_pdf_page(data, index):
 
     document = PdfReader(io.BytesIO(data))
     if document.is_encrypted and not document.decrypt(""):
-        raise ValueError("암호가 설정된 PDF입니다. 원본 파일로 열어 주세요.")
+        raise ValueError(t("pdf.encrypted"))
     count = len(document.pages)
     if not count:
         return PDFPage(0)
@@ -123,12 +125,12 @@ def _xlsx_page(data, sheet, row, column):
 
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         if sum(entry.file_size for entry in archive.infolist()) > 256 * 1024 * 1024:
-            raise ValueError("이 Excel 파일은 미리보기에 펼치기에는 너무 큽니다. 원본 파일로 열어 주세요.")
+            raise ValueError(t("sheet.too_large"))
     book = load_workbook(io.BytesIO(data), read_only=True, data_only=False, keep_links=False)
     try:
         names = [worksheet.title for worksheet in book.worksheets]
         if not names:
-            raise ValueError("이 Excel 파일에 표시할 수 있는 표 시트가 없습니다.")
+            raise ValueError(t("sheet.no_tables"))
         worksheet = book[names[min(sheet, len(names) - 1)]]
         # Producers may omit dimensions or report A1:A1 despite writing more cells.
         # Read one bounded row page from the actual XML before slicing its columns.
@@ -180,7 +182,7 @@ def sheet_page(name, data, sheet=0, row=0, column=0):
                     break
                 except UnicodeDecodeError:
                     if encoding == encodings[-1]:
-                        raise ValueError("CSV·TSV 파일의 문자 인코딩을 읽을 수 없습니다. UTF-8로 저장해 주세요.") from None
+                        raise ValueError(t("sheet.bad_encoding")) from None
         finally:
             csv.field_size_limit(previous_limit)
     width = max((len(values) for values in rows), default=0)

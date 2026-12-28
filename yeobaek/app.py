@@ -3,6 +3,7 @@ import base64
 import binascii
 import inspect
 import json
+import locale
 import mimetypes
 import os
 import re
@@ -17,6 +18,7 @@ import flet as ft
 
 from .drive import AuthenticationError, DriveSession
 from .exports import atomic_write_file, export_note_zip
+from .i18n import LANGUAGES, current_language, language_for, set_language, t
 from .notes import (
     TEMPLATES, attachment_filename, attachment_link, attachment_links, folded,
     matches_query, parse_query, read_note, task_lines, template_note, without_attachment_links,
@@ -35,10 +37,11 @@ INK = "#21382C"
 MUTED = "#5F7467"
 SIDEBAR_TEXT = "#D6E4D8"
 MOBILE = (ft.PagePlatform.ANDROID, ft.PagePlatform.IOS)
-VIEW_LABELS = {
-    "all": "모든 노트", "pinned": "즐겨찾기", "tasks": "할 일",
-    "unfiled": "미분류", "trash": "휴지통",
+VIEWS = {
+    "all": "view.all", "pinned": "view.pinned", "tasks": "view.tasks",
+    "unfiled": "view.unfiled", "trash": "view.trash",
 }
+SORTS = {"updated": "sort.updated", "created": "sort.created", "title": "sort.title"}
 
 
 @dataclass(frozen=True)
@@ -52,7 +55,7 @@ class InlineAttachment:
 
 
 def title_of(note):
-    return note["title"].strip() or "제목 없는 노트"
+    return note["title"].strip() or t("note.untitled")
 
 
 def day(timestamp):
@@ -89,6 +92,9 @@ class Workspace:
         self.page = page
         self.data_dir = data_dir
         self.store = Store(data_dir / "notes.sqlite3")
+        chosen_language = self.store.setting("language")
+        if chosen_language in LANGUAGES:
+            set_language(chosen_language)
         self.drive = DriveSession(self.store)
         self.file_picker = ft.FilePicker()
         self.url_launcher = ft.UrlLauncher()
@@ -98,7 +104,7 @@ class Workspace:
         self.inline_attachment = None
         self.inline_revision = 0
         self.drive_busy = False
-        self.drive_status = "동기화 연결"
+        self.drive_state = "drive.not_connected", {}
         self.sync_requested = asyncio.Event()
         self.selected_id = None
         self.editor_parents = []
@@ -112,25 +118,30 @@ class Workspace:
         self.sort_key = self.store.setting("note-sort") or "updated"
         self.notes = []
         self.books = {}
-        self.list_title = heading("모든 노트", 23)
+        self.screen = ft.SafeArea(ft.Container(), expand=True)
+        self.build_screen()
+
+    def build_screen(self):
+        """Create every control in the current language and put them on the screen."""
+        self.list_title = heading(t("view.all"), 23)
         self.list_count = ft.Text(color=MUTED, size=11)
-        self.sort = ft.PopupMenuButton(icon=ft.Icons.SORT, tooltip="정렬 변경")
+        self.sort = ft.PopupMenuButton(icon=ft.Icons.SORT, tooltip=t("sort.change"))
         self.search = ft.TextField(
-            hint_text="노트 검색", prefix_icon=ft.Icons.SEARCH, dense=True,
+            hint_text=t("search.title"), prefix_icon=ft.Icons.SEARCH, dense=True,
             border_color=LINE, bgcolor=PAPER, border_radius=9,
             on_change=self.refresh_list, text_size=13,
-            suffix=icon_button(ft.Icons.HELP_OUTLINE, "검색 방법", self.handler(self.search_help)),
+            suffix=icon_button(ft.Icons.HELP_OUTLINE, t("search.help"), self.handler(self.search_help)),
         )
         self.cards = ft.ListView(expand=True, spacing=5, padding=ft.Padding.only(bottom=12))
         self.nav = ft.Column(spacing=3, expand=True, scroll=ft.ScrollMode.AUTO)
         self.drive_text = ft.Text(self.drive_status, size=11, color="#BED2C2", max_lines=2)
         self.title = ft.TextField(
-            hint_text="제목 없는 노트", border=ft.InputBorder.NONE, text_size=34,
+            hint_text=t("note.untitled"), border=ft.InputBorder.NONE, text_size=34,
             color=INK, text_style=ft.TextStyle(weight=ft.FontWeight.BOLD),
             content_padding=0, on_change=self.changed, on_blur=self.save,
         )
         self.body = ft.TextField(
-            hint_text="여기에 내용을 적어보세요.", border=ft.InputBorder.NONE,
+            hint_text=t("editor.body_hint"), border=ft.InputBorder.NONE,
             multiline=True, min_lines=12, text_size=16, color=INK,
             content_padding=0, on_change=self.changed, on_blur=self.save,
             smart_dashes_type=False, smart_quotes_type=False,
@@ -149,15 +160,15 @@ class Workspace:
         self.characters = ft.Text(color=MUTED, size=11)
         self.find_status = ft.Text(color=MUTED, size=11)
         self.find_query = ft.TextField(
-            hint_text="본문에서 찾기", dense=True, expand=True, border_color=LINE,
+            hint_text=t("find.title"), dense=True, expand=True, border_color=LINE,
             on_change=self.update_find_count, on_submit=self.handler(self.find_text),
         )
         self.find_bar = ft.Container(
             ft.Row([
                 self.find_query, self.find_status,
-                icon_button(ft.Icons.KEYBOARD_ARROW_UP, "이전 일치 항목", self.handler(self.find_text, True)),
-                icon_button(ft.Icons.KEYBOARD_ARROW_DOWN, "다음 일치 항목", self.handler(self.find_text)),
-                icon_button(ft.Icons.CLOSE, "본문 찾기 닫기", self.handler(self.close_find)),
+                icon_button(ft.Icons.KEYBOARD_ARROW_UP, t("find.previous"), self.handler(self.find_text, True)),
+                icon_button(ft.Icons.KEYBOARD_ARROW_DOWN, t("find.next"), self.handler(self.find_text)),
+                icon_button(ft.Icons.CLOSE, t("find.close"), self.handler(self.close_find)),
             ], spacing=2),
             padding=ft.Padding.symmetric(horizontal=12, vertical=6), visible=False,
         )
@@ -166,8 +177,8 @@ class Workspace:
         self.editor_host = ft.Container(expand=True, bgcolor=PAPER)
         self.sidebar = self.sidebar_panel()
         self.list_panel = self.notes_panel()
-        self.row = ft.Row([self.sidebar, self.list_panel, self.editor_host],
-                          expand=True, spacing=0, vertical_alignment=ft.CrossAxisAlignment.STRETCH)
+        self.screen.content = ft.Row([self.sidebar, self.list_panel, self.editor_host],
+                                     expand=True, spacing=0, vertical_alignment=ft.CrossAxisAlignment.STRETCH)
 
     @property
     def narrow(self):
@@ -184,7 +195,7 @@ class Workspace:
                 if inspect.isawaitable(result):
                     await result
             except Exception as exc:
-                self.message(str(exc) or "작업을 완료하지 못했어요.")
+                self.message(str(exc) or t("app.action_failed"))
         return call
 
     def message(self, message):
@@ -195,10 +206,10 @@ class Workspace:
             ft.Icon(ft.Icons.AUTO_STORIES_OUTLINED, size=23, color=PINE),
             bgcolor=LIME, border_radius=11, padding=9,
         )
-        brand = ft.Row([emblem, ft.Text("여백", color=PAPER, size=25, weight=ft.FontWeight.BOLD)], spacing=11)
-        new = ft.Button("새 노트", icon=ft.Icons.ADD, bgcolor=LIME, color=PINE, height=44,
+        brand = ft.Row([emblem, ft.Text(t("app.name"), color=PAPER, size=25, weight=ft.FontWeight.BOLD)], spacing=11)
+        new = ft.Button(t("nav.new_note"), icon=ft.Icons.ADD, bgcolor=LIME, color=PINE, height=44,
                         on_click=self.handler(self.new_note))
-        templates = note_button("템플릿으로 시작", ft.Icons.DASHBOARD_OUTLINED, self.handler(self.templates_dialog))
+        templates = note_button(t("nav.templates"), ft.Icons.DASHBOARD_OUTLINED, self.handler(self.templates_dialog))
         cloud = ft.Container(
             ft.Row([ft.Icon(ft.Icons.CLOUD_OUTLINED, color=LIME, size=19),
                     ft.Column([ft.Text("Google Drive", color=PAPER, weight=ft.FontWeight.W_600, size=13),
@@ -207,7 +218,7 @@ class Workspace:
             bgcolor="#24493E", border_radius=9, padding=10, ink=True,
             on_click=self.handler(self.drive_dialog),
         )
-        settings = note_button("설정 및 백업", ft.Icons.SETTINGS_OUTLINED, self.handler(self.settings_dialog))
+        settings = note_button(t("nav.settings"), ft.Icons.SETTINGS_OUTLINED, self.handler(self.settings_dialog))
         return ft.Container(
             ft.Column([brand, ft.Container(height=6), new, templates, self.nav, cloud, settings],
                       spacing=11, horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
@@ -215,9 +226,9 @@ class Workspace:
         )
 
     def notes_panel(self):
-        self.list_menu = icon_button(ft.Icons.MENU, "메뉴", self.handler(self.show_navigation))
-        self.list_new = icon_button(ft.Icons.ADD, "새 노트", self.handler(self.new_note))
-        self.book_manage = icon_button(ft.Icons.EDIT_OUTLINED, "노트북 이름 변경", self.handler(self.rename_notebook))
+        self.list_menu = icon_button(ft.Icons.MENU, t("nav.menu"), self.handler(self.show_navigation))
+        self.list_new = icon_button(ft.Icons.ADD, t("nav.new_note"), self.handler(self.new_note))
+        self.book_manage = icon_button(ft.Icons.EDIT_OUTLINED, t("notebook.rename"), self.handler(self.rename_notebook))
         title_row = ft.Row([self.list_menu, ft.Container(self.list_title, expand=True), self.book_manage, self.list_new], spacing=4)
         options = ft.Row([self.list_count, self.sort], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
         return ft.Container(
@@ -247,9 +258,9 @@ class Workspace:
             ft.Column([
                 ft.Container(ft.Icon(ft.Icons.EDIT_NOTE, color=PINE, size=38),
                              padding=13, bgcolor="#E9F0DF", border_radius=16),
-                heading("첫 노트를 써 보세요", 23),
-                ft.Text("메모를 노트북과 태그로 정리할 수 있어요.", size=13, color=MUTED, text_align=ft.TextAlign.CENTER),
-                action("새 노트", self.handler(self.new_note), ft.Icons.ADD, primary=True),
+                heading(t("editor.empty_title"), 23),
+                ft.Text(t("editor.empty_hint"), size=13, color=MUTED, text_align=ft.TextAlign.CENTER),
+                action(t("nav.new_note"), self.handler(self.new_note), ft.Icons.ADD, primary=True),
             ], tight=True, spacing=13, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
             alignment=ft.Alignment.CENTER, padding=24, expand=True,
         )
@@ -283,19 +294,19 @@ class Workspace:
             "all": ft.Icons.NOTES, "pinned": ft.Icons.STAR_BORDER, "tasks": ft.Icons.CHECKLIST,
             "unfiled": ft.Icons.INBOX_OUTLINED, "trash": ft.Icons.DELETE_OUTLINE,
         }
-        rows = [note_button(label + (f"  {active_count}" if name == "all" else ""), icons[name],
+        rows = [note_button(t(label) + (f"  {active_count}" if name == "all" else ""), icons[name],
                             select(self.set_view, name, mobile), active=self.view == name)
-                for name, label in VIEW_LABELS.items()]
+                for name, label in VIEWS.items()]
         rows += [ft.Divider(color="#3F6155"), ft.Row([
-            ft.Text("노트북", color="#BED2C2", size=11, weight=ft.FontWeight.BOLD, expand=True),
-            icon_button(ft.Icons.ADD, "노트북 추가", select(self.add_notebook, mobile), SIDEBAR_TEXT),
+            ft.Text(t("nav.notebooks"), color="#BED2C2", size=11, weight=ft.FontWeight.BOLD, expand=True),
+            icon_button(ft.Icons.ADD, t("nav.add_notebook"), select(self.add_notebook, mobile), SIDEBAR_TEXT),
         ])]
         for book_id, book in sorted(self.books.items(), key=lambda entry: folded(entry[1]["name"])):
             rows.append(note_button(book["name"], ft.Icons.FOLDER_OUTLINED, select(self.set_view, "book:" + book_id, mobile),
                                     active=self.view == "book:" + book_id))
         tags = sorted({tag for note in self.notes if not note["deleted_at"] for tag in note["tags"]})
         if tags:
-            rows += [ft.Divider(color="#3F6155"), ft.Text("태그", color="#BED2C2", size=11, weight=ft.FontWeight.BOLD)]
+            rows += [ft.Divider(color="#3F6155"), ft.Text(t("nav.tags"), color="#BED2C2", size=11, weight=ft.FontWeight.BOLD)]
             rows.extend(note_button(tag, ft.Icons.TAG, select(self.set_view, "tag:" + tag, mobile),
                                     active=self.view == "tag:" + tag) for tag in tags)
         return rows
@@ -304,25 +315,25 @@ class Workspace:
         rows = self.nav_rows(mobile=True)
         rows.extend([
             ft.Divider(color="#3F6155"),
-            note_button("템플릿으로 시작", ft.Icons.DASHBOARD_OUTLINED, self.handler(self.templates_dialog, True)),
+            note_button(t("nav.templates"), ft.Icons.DASHBOARD_OUTLINED, self.handler(self.templates_dialog, True)),
             note_button("Google Drive", ft.Icons.CLOUD_OUTLINED, self.handler(self.drive_dialog, True)),
-            note_button("설정 및 백업", ft.Icons.SETTINGS_OUTLINED, self.handler(self.settings_dialog, True)),
+            note_button(t("nav.settings"), ft.Icons.SETTINGS_OUTLINED, self.handler(self.settings_dialog, True)),
         ])
         self.page.show_dialog(ft.AlertDialog(
-            title=ft.Text("여백", color=PAPER, weight=ft.FontWeight.BOLD), bgcolor=PINE,
+            title=ft.Text(t("app.name"), color=PAPER, weight=ft.FontWeight.BOLD), bgcolor=PINE,
             content=ft.Container(ft.Column(rows, scroll=ft.ScrollMode.AUTO, spacing=3), width=265, height=390),
-            actions=[ft.TextButton("닫기", style=ft.ButtonStyle(color=LIME), on_click=self.handler(self.page.pop_dialog))],
+            actions=[ft.TextButton(t("button.close"), style=ft.ButtonStyle(color=LIME), on_click=self.handler(self.page.pop_dialog))],
         ))
 
     def view_name(self):
         if self.view.startswith("book:"):
-            return self.books.get(self.view[5:], {}).get("name", "노트북")
+            return self.books.get(self.view[5:], {}).get("name", t("notebook.fallback"))
         if self.view.startswith("tag:"):
             return "# " + self.view[4:]
-        return VIEW_LABELS[self.view]
+        return t(VIEWS[self.view])
 
     def book_name(self, book_id):
-        return self.books.get(book_id, {}).get("name", "미분류")
+        return self.books.get(book_id, {}).get("name", t("view.unfiled"))
 
     def matches(self):
         query = parse_query(self.search.value or "")
@@ -350,14 +361,13 @@ class Workspace:
     def build_list(self):
         self.list_title.value = self.view_name()
         notes = self.matches()
-        self.list_count.value = f"노트 {len(notes)}개"
+        self.list_count.value = t("list.count", count=len(notes))
         self.book_manage.visible = self.view.startswith("book:") and self.view[5:] in self.books
-        sort_choices = {"updated": "최근 수정순", "created": "최근 작성순", "title": "제목순"}
-        self.sort.tooltip = sort_choices.get(self.sort_key, sort_choices["updated"])
+        self.sort.tooltip = t(SORTS.get(self.sort_key, "sort.updated"))
         self.sort.items = [
-            ft.PopupMenuItem(content=label, checked=key == self.sort_key,
+            ft.PopupMenuItem(content=t(label), checked=key == self.sort_key,
                              on_click=self.handler(self.change_sort, key))
-            for key, label in sort_choices.items()
+            for key, label in SORTS.items()
         ]
         cards = []
         for note in notes:
@@ -369,7 +379,7 @@ class Workspace:
             snippet = " ".join(without_attachment_links(note["body"]).split())
             if not snippet:
                 count = len(attachment_links(note["body"]))
-                snippet = f"첨부 파일 {count}개" if count else "본문 없음"
+                snippet = t("list.attachments", count=count) if count else t("list.no_text")
             meta = day(note["updated_at"])[5:] + "  ·  " + self.book_name(note["notebook_id"])
             card = ft.Container(
                 ft.Column([ft.Row(header), ft.Text(snippet[:250], size=12, color=MUTED, max_lines=2,
@@ -381,7 +391,7 @@ class Workspace:
             )
             cards.append(card)
         if not cards:
-            cards.append(ft.Container(ft.Text("검색 결과가 없어요." if self.search.value else "이곳에 노트가 없어요.",
+            cards.append(ft.Container(ft.Text(t("list.no_results") if self.search.value else t("list.empty"),
                                               size=13, color=MUTED, text_align=ft.TextAlign.CENTER), padding=20))
         self.cards.controls = cards
         self.nav.controls = self.nav_rows()
@@ -397,15 +407,15 @@ class Workspace:
 
     def search_help(self):
         tips = [
-            "제목, 본문, 태그, 노트북 이름을 함께 검색합니다.",
-            'title:"회의 기록"  tag:업무  book:프로젝트',
-            "is:pinned는 즐겨찾기, is:task는 미완료 할 일, is:file은 첨부가 있는 노트입니다.",
-            "앞에 -를 붙이면 제외합니다. 예시  -tag:보관",
+            t("search.help_scope"),
+            t("search.help_fields"),
+            t("search.help_filters"),
+            t("search.help_exclude"),
         ]
         self.page.show_dialog(ft.AlertDialog(
-            title=heading("노트 검색"),
+            title=heading(t("search.title")),
             content=ft.Column([ft.Text(tip, selectable=True) for tip in tips], tight=True),
-            actions=[action("닫기", self.handler(self.page.pop_dialog))],
+            actions=[action(t("button.close"), self.handler(self.page.pop_dialog))],
         ))
 
     def change_editor(self, *, load=True):
@@ -427,29 +437,29 @@ class Workspace:
         self.body.read_only = deleted
         self.note_date.value = day(note["created_at"])
         self.editor_header.controls = [
-            icon_button(ft.Icons.ARROW_BACK, "노트 목록", self.handler(self.back_to_list)),
+            icon_button(ft.Icons.ARROW_BACK, t("editor.back"), self.handler(self.back_to_list)),
             ft.Icon(ft.Icons.FOLDER_OUTLINED, color=MUTED, size=18),
             ft.Container(action(self.book_name(note["notebook_id"]), self.handler(self.move_dialog)),
                          expand=True, alignment=ft.Alignment.CENTER_LEFT),
             icon_button(ft.Icons.STAR if note["pinned"] else ft.Icons.STAR_BORDER,
-                        "즐겨찾기", self.handler(self.patch, {"pinned": not note["pinned"]})),
-            icon_button(ft.Icons.MORE_HORIZ, "노트 메뉴", self.handler(self.note_menu)),
+                        t("view.pinned"), self.handler(self.patch, {"pinned": not note["pinned"]})),
+            icon_button(ft.Icons.MORE_HORIZ, t("menu.title"), self.handler(self.note_menu)),
         ]
         self.editor_header.controls[0].visible = self.narrow
         self.editor_header.controls[2].disabled = deleted
         self.editor_header.controls[3].disabled = deleted
         self.toolbar.controls = [
-            action("미리보기" if not self.previewing else "편집", self.handler(self.toggle_preview),
+            action(t("editor.preview") if not self.previewing else t("editor.edit"), self.handler(self.toggle_preview),
                    ft.Icons.VISIBILITY_OUTLINED if not self.previewing else ft.Icons.EDIT_OUTLINED),
-            icon_button(ft.Icons.ATTACH_FILE, "파일 첨부", self.handler(self.attach_files)),
-            icon_button(ft.Icons.FUNCTIONS, "LaTeX 수식 삽입", self.handler(self.formula_dialog)),
-            icon_button(ft.Icons.FORMAT_BOLD, "굵게", self.handler(self.format_body, "**", "**")),
-            icon_button(ft.Icons.FORMAT_ITALIC, "기울임", self.handler(self.format_body, "*", "*")),
-            icon_button(ft.Icons.TITLE, "제목", self.handler(self.format_body, "## ")),
-            icon_button(ft.Icons.FORMAT_LIST_BULLETED, "목록", self.handler(self.format_body, "- ")),
-            icon_button(ft.Icons.CHECK_BOX_OUTLINED, "체크리스트", self.handler(self.format_body, "- [ ] ")),
-            icon_button(ft.Icons.FORMAT_QUOTE, "인용", self.handler(self.format_body, "> ")),
-            icon_button(ft.Icons.CODE, "인라인 코드", self.handler(self.format_body, "`", "`")),
+            icon_button(ft.Icons.ATTACH_FILE, t("editor.attach"), self.handler(self.attach_files)),
+            icon_button(ft.Icons.FUNCTIONS, t("editor.formula"), self.handler(self.formula_dialog)),
+            icon_button(ft.Icons.FORMAT_BOLD, t("editor.bold"), self.handler(self.format_body, "**", "**")),
+            icon_button(ft.Icons.FORMAT_ITALIC, t("editor.italic"), self.handler(self.format_body, "*", "*")),
+            icon_button(ft.Icons.TITLE, t("editor.heading"), self.handler(self.format_body, "## ")),
+            icon_button(ft.Icons.FORMAT_LIST_BULLETED, t("editor.list"), self.handler(self.format_body, "- ")),
+            icon_button(ft.Icons.CHECK_BOX_OUTLINED, t("editor.checklist"), self.handler(self.format_body, "- [ ] ")),
+            icon_button(ft.Icons.FORMAT_QUOTE, t("editor.quote"), self.handler(self.format_body, "> ")),
+            icon_button(ft.Icons.CODE, t("editor.code"), self.handler(self.format_body, "`", "`")),
         ]
         self.toolbar.controls[1].disabled = deleted
         for control in self.toolbar.controls[2:]:
@@ -459,18 +469,18 @@ class Workspace:
             for tag in note["tags"]
         ]
         if not deleted:
-            self.tags.controls.append(action("태그 추가", self.handler(self.tag_dialog), ft.Icons.ADD))
+            self.tags.controls.append(action(t("tag.add_title"), self.handler(self.tag_dialog), ft.Icons.ADD))
         self.body.visible = not self.previewing
         self.preview.visible = self.previewing
         self.render_attachments()
         if self.previewing:
             self.render_preview()
         conflicts = self.store.conflicts(note["id"])
-        self.editor_state.value = "수정 충돌 · 노트 메뉴에서 버전 보기" if conflicts else (
-            "휴지통" if deleted else "이 기기에 저장됨")
-        self.characters.value = f"{len(self.body.value)}자"
+        self.editor_state.value = t("editor.conflict") if conflicts else (
+            t("view.trash") if deleted else t("editor.saved"))
+        self.characters.value = t("editor.characters", count=len(self.body.value))
         if self.find_bar.visible:
-            self.find_status.value = f"{len(self.find_matches())}곳" if self.find_query.value else ""
+            self.find_status.value = t("find.count", count=len(self.find_matches())) if self.find_query.value else ""
 
     async def select_note(self, note_id):
         if not await self.save():
@@ -532,13 +542,13 @@ class Workspace:
             await self.new_note(template_note(key))
 
         choices = [
-            action(title, self.handler(choose, key), ft.Icons.ARTICLE_OUTLINED)
+            action(t(title), self.handler(choose, key), ft.Icons.ARTICLE_OUTLINED)
             for key, (title, _) in TEMPLATES.items()
         ]
         self.page.show_dialog(ft.AlertDialog(
-            title=heading("노트 템플릿"),
+            title=heading(t("template.title")),
             content=ft.Column(choices, tight=True),
-            actions=[action("닫기", self.handler(self.page.pop_dialog))],
+            actions=[action(t("button.close"), self.handler(self.page.pop_dialog))],
         ))
 
     async def changed(self, _=None):
@@ -550,8 +560,8 @@ class Workspace:
         if self.save_task:
             self.save_task.cancel()
         self.draft = (self.selected_id, self.editor_parents[:], values)
-        self.editor_state.value = "저장 중…"
-        self.characters.value = f"{len(values[1])}자"
+        self.editor_state.value = t("editor.saving")
+        self.characters.value = t("editor.characters", count=len(values[1]))
         self.page.update(self.editor_state, self.characters)
         if self.find_bar.visible:
             await self.update_find_count()
@@ -572,7 +582,7 @@ class Workspace:
         try:
             op = self.write_revision("note", {"id": note_id, "title": values[0], "body": values[1]}, parents)
         except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
-            self.editor_state.value = "저장 실패 · 다시 편집하거나 저장하세요"
+            self.editor_state.value = t("editor.save_failed")
             self.page.update()
             self.message(str(exc))
             return False
@@ -582,7 +592,7 @@ class Workspace:
         self.refresh_data()
         self.build_list()
         self.render_attachments()
-        self.editor_state.value = "수정 충돌 · 노트 메뉴에서 버전 보기" if self.store.conflicts(note_id) else "이 기기에 저장됨"
+        self.editor_state.value = t("editor.conflict") if self.store.conflicts(note_id) else t("editor.saved")
         self.page.update()
         return True
 
@@ -620,7 +630,7 @@ class Workspace:
         field.on_submit = submit
         self.page.show_dialog(ft.AlertDialog(
             modal=True, title=heading(title), content=field,
-            actions=[action("취소", self.handler(self.page.pop_dialog)), action(confirm, submit, primary=True)],
+            actions=[action(t("button.cancel"), self.handler(self.page.pop_dialog)), action(confirm, submit, primary=True)],
         ))
 
     def add_notebook(self, close_dialog=False):
@@ -631,7 +641,7 @@ class Workspace:
             self.page.pop_dialog()
             self.refresh_data()
             await self.set_view("book:" + op["entity"]["id"])
-        self.text_dialog("새 노트북", "노트북 이름", "만들기", create)
+        self.text_dialog(t("notebook.new"), t("notebook.name"), t("notebook.create"), create)
 
     def rename_notebook(self):
         book_id = self.view.removeprefix("book:")
@@ -649,21 +659,21 @@ class Workspace:
             self.page.pop_dialog()
             self.page.update()
 
-        self.text_dialog("노트북 이름 변경", "새 이름", "저장", rename, book["name"])
+        self.text_dialog(t("notebook.rename"), t("notebook.new_name"), t("button.save"), rename, book["name"])
 
     def move_dialog(self):
         note = self.note
         if not note:
             return
-        choices = [ft.DropdownOption("", "미분류"),
+        choices = [ft.DropdownOption("", t("view.unfiled")),
                    *(ft.DropdownOption(key, book["name"]) for key, book in self.books.items())]
         picker = ft.Dropdown(value=note["notebook_id"] if note["notebook_id"] in self.books else "", options=choices)
         async def move():
             await self.patch({"notebook_id": picker.value or None})
             self.page.pop_dialog()
         self.page.show_dialog(ft.AlertDialog(
-            title=heading("노트북으로 이동"), content=picker,
-            actions=[action("취소", self.handler(self.page.pop_dialog)), action("이동", self.handler(move), primary=True)],
+            title=heading(t("notebook.move_title")), content=picker,
+            actions=[action(t("button.cancel"), self.handler(self.page.pop_dialog)), action(t("notebook.move"), self.handler(move), primary=True)],
         ))
 
     def tag_dialog(self, tag=None):
@@ -676,7 +686,7 @@ class Workspace:
                 await self.patch({"tags": [value for value in note["tags"] if value != tag]})
             self.page.show_dialog(ft.AlertDialog(
                 title=heading("# " + tag),
-                actions=[action("닫기", self.handler(self.page.pop_dialog)), action("이 노트에서 삭제", self.handler(remove))],
+                actions=[action(t("button.close"), self.handler(self.page.pop_dialog)), action(t("tag.remove"), self.handler(remove))],
             ))
             return
         async def add(value):
@@ -684,7 +694,7 @@ class Workspace:
             self.page.pop_dialog()
             if name and name not in note["tags"]:
                 await self.patch({"tags": [*note["tags"], name]})
-        self.text_dialog("태그 추가", "태그 이름", "추가", add)
+        self.text_dialog(t("tag.add_title"), t("tag.name"), t("tag.add"), add)
 
     async def toggle_preview(self):
         if not await self.save():
@@ -700,7 +710,7 @@ class Workspace:
         return [match.span() for match in re.finditer(re.escape(query), self.body.value, re.IGNORECASE)] if query else []
 
     async def update_find_count(self, _=None):
-        self.find_status.value = f"{len(self.find_matches())}곳" if self.find_query.value else ""
+        self.find_status.value = t("find.count", count=len(self.find_matches())) if self.find_query.value else ""
         self.page.update(self.find_status)
 
     async def show_find(self, close_dialog=False):
@@ -799,9 +809,9 @@ class Workspace:
         return ft.Row([
             ft.Icon(ft.Icons.INSERT_DRIVE_FILE_OUTLINED, size=18, color=MUTED),
             ft.Text(attachment.name, expand=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, weight=ft.FontWeight.BOLD),
-            icon_button(ft.Icons.MORE_HORIZ, "첨부 파일 메뉴", self.handler(
+            icon_button(ft.Icons.MORE_HORIZ, t("attachment.menu"), self.handler(
                 self.attachment_dialog, attachment.name, attachment.digest, attachment.reference)),
-            icon_button(ft.Icons.CLOSE, "첨부 미리보기 닫기", self.handler(close)),
+            icon_button(ft.Icons.CLOSE, t("attachment.close_preview"), self.handler(close)),
         ], spacing=4)
 
     def set_inline_preview(self, attachment, controls):
@@ -816,13 +826,13 @@ class Workspace:
         viewer = ft.InteractiveViewer(
             ft.Image(src=content, height=height, fit=ft.BoxFit.CONTAIN,
                      cache_width=2400, semantics_label=label,
-                     error_content=ft.Text("이미지 내용을 표시할 수 없어요.", color=MUTED)),
+                     error_content=ft.Text(t("preview.image_failed"), color=MUTED)),
             height=height, min_scale=1, max_scale=6, trackpad_scroll_causes_scale=True,
         )
         tools = [
-            icon_button(ft.Icons.ZOOM_OUT, "축소", self.handler(viewer.zoom, 0.8)),
-            icon_button(ft.Icons.ZOOM_IN, "확대", self.handler(viewer.zoom, 1.25)),
-            icon_button(ft.Icons.FIT_SCREEN, "확대 초기화", self.handler(viewer.reset)),
+            icon_button(ft.Icons.ZOOM_OUT, t("preview.zoom_out"), self.handler(viewer.zoom, 0.8)),
+            icon_button(ft.Icons.ZOOM_IN, t("preview.zoom_in"), self.handler(viewer.zoom, 1.25)),
+            icon_button(ft.Icons.FIT_SCREEN, t("preview.zoom_reset"), self.handler(viewer.reset)),
         ]
         return viewer, tools
 
@@ -847,13 +857,13 @@ class Workspace:
                 sample = attachment.content[:64 * 1024]
                 encoding = "utf-16" if sample.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
                 value = sample.decode(encoding, errors="replace")
-                content = [ft.Text(value[:8_000] or "비어 있는 파일", selectable=True)]
+                content = [ft.Text(value[:8_000] or t("preview.empty_file"), selectable=True)]
                 if len(sample) < len(attachment.content) or len(value) > 8_000:
-                    content.append(ft.Text("파일 앞부분을 표시합니다.", size=12, color=MUTED))
+                    content.append(ft.Text(t("preview.beginning_only"), size=12, color=MUTED))
         except ValueError as exc:
             content = [ft.Text(str(exc), color=MUTED, selectable=True)]
         except Exception:
-            content = [ft.Text("이 파일을 미리 볼 수 없어요. 첨부 파일 메뉴에서 원본을 열거나 저장해 주세요.", color=MUTED)]
+            content = [ft.Text(t("preview.failed"), color=MUTED)]
         if self.inline_revision == request and self.inline_attachment is attachment:
             self.set_inline_preview(attachment, content)
 
@@ -876,23 +886,23 @@ class Workspace:
 
     def pdf_page_controls(self, attachment, result, page):
         if not result.page_count:
-            return [ft.Text("페이지가 없는 PDF입니다.", color=MUTED)]
+            return [ft.Text(t("pdf.no_pages"), color=MUTED)]
         page = min(page, result.page_count - 1)
-        previous = icon_button(ft.Icons.CHEVRON_LEFT, "이전 페이지", self.handler(
+        previous = icon_button(ft.Icons.CHEVRON_LEFT, t("pdf.previous"), self.handler(
             lambda: self.load_inline_preview(attachment, page=page - 1)))
-        next_page = icon_button(ft.Icons.CHEVRON_RIGHT, "다음 페이지", self.handler(
+        next_page = icon_button(ft.Icons.CHEVRON_RIGHT, t("pdf.next"), self.handler(
             lambda: self.load_inline_preview(attachment, page=page + 1)))
         previous.disabled = page == 0
         next_page.disabled = page + 1 >= result.page_count
-        navigation = ft.Row([previous, ft.Text(f"{page + 1} / {result.page_count}쪽"), next_page], spacing=4)
+        navigation = ft.Row([previous, ft.Text(t("pdf.position", page=page + 1, total=result.page_count)), next_page], spacing=4)
         if result.png:
-            body, tools = self.zoomable_image(result.png, f"PDF {page + 1}쪽", 450 if self.narrow else 650)
+            body, tools = self.zoomable_image(result.png, t("pdf.image_label", page=page + 1), 450 if self.narrow else 650)
             if self.narrow:
                 return [navigation, ft.Row(tools, spacing=2), body]
             navigation.controls.extend([ft.Container(expand=True), *tools])
         else:
-            body = ft.Text(result.text or "이 페이지에 표시할 수 있는 텍스트가 없어요.", selectable=True)
-            return [navigation, ft.Text("PDF 텍스트 미리보기", color=MUTED, size=12), body]
+            body = ft.Text(result.text or t("pdf.no_text"), selectable=True)
+            return [navigation, ft.Text(t("pdf.text_preview"), color=MUTED, size=12), body]
         return [navigation, body]
 
     def sheet_controls(self, attachment, result, sheet, row, column):
@@ -905,24 +915,28 @@ class Workspace:
                 await self.load_inline_preview(attachment, sheet=int(event.control.value))
 
             controls.append(ft.Dropdown(
-                label="시트", value=str(sheet),
+                label=t("sheet.name"), value=str(sheet),
                 options=[ft.DropdownOption(str(index), name) for index, name in enumerate(result.names)],
                 on_select=choose,
             ))
-        previous_rows = icon_button(ft.Icons.KEYBOARD_ARROW_UP, "이전 행", self.handler(go, row - SHEET_ROWS, column))
-        next_rows = icon_button(ft.Icons.KEYBOARD_ARROW_DOWN, "다음 행", self.handler(go, row + SHEET_ROWS, column))
-        previous_cols = icon_button(ft.Icons.CHEVRON_LEFT, "이전 열", self.handler(go, row, column - SHEET_COLUMNS))
-        next_cols = icon_button(ft.Icons.CHEVRON_RIGHT, "다음 열", self.handler(go, row, column + SHEET_COLUMNS))
+        previous_rows = icon_button(ft.Icons.KEYBOARD_ARROW_UP, t("sheet.previous_rows"), self.handler(go, row - SHEET_ROWS, column))
+        next_rows = icon_button(ft.Icons.KEYBOARD_ARROW_DOWN, t("sheet.next_rows"), self.handler(go, row + SHEET_ROWS, column))
+        previous_cols = icon_button(ft.Icons.CHEVRON_LEFT, t("sheet.previous_columns"), self.handler(go, row, column - SHEET_COLUMNS))
+        next_cols = icon_button(ft.Icons.CHEVRON_RIGHT, t("sheet.next_columns"), self.handler(go, row, column + SHEET_COLUMNS))
         previous_rows.disabled = row == 0
         next_rows.disabled = not result.more_rows
         previous_cols.disabled = column == 0
         next_cols.disabled = not result.more_columns
+        height = max(1, len(result.rows))
+        row_range = t("sheet.rows", count=height, first=row + 1, last=row + height)
+        column_range = t("sheet.columns", count=result.width, first=spreadsheet_column(column + 1),
+                         last=spreadsheet_column(column + result.width))
         controls.append(ft.Row([
-            previous_rows, ft.Text(f"행 {row + 1}–{row + max(1, len(result.rows))}", size=12), next_rows,
-            previous_cols, ft.Text(f"열 {spreadsheet_column(column + 1)}–{spreadsheet_column(column + result.width)}", size=12), next_cols,
+            previous_rows, ft.Text(row_range, size=12), next_rows,
+            previous_cols, ft.Text(column_range, size=12), next_cols,
         ], wrap=True, spacing=3, run_spacing=2))
         if not result.rows:
-            return [*controls, ft.Text("이 범위에 셀 값이 없어요.", color=MUTED)]
+            return [*controls, ft.Text(t("sheet.no_values"), color=MUTED)]
         table = ft.DataTable(
             column_spacing=14, horizontal_margin=8,
             columns=[ft.DataColumn(ft.Text("#")), *[
@@ -959,7 +973,7 @@ class Workspace:
             except (OSError, ValueError, sqlite3.Error) as exc:
                 errors.append(f"{file.name} · {exc}")
         if self.selected_id != note["id"] or not self.note or self.note["deleted_at"]:
-            self.message("노트가 바뀌었어요. 첨부할 노트를 다시 열어 주세요.")
+            self.message(t("attachment.note_changed"))
             return
         existing = {reference for _, _, reference in attachment_links(self.body.value)}
         added = list(dict.fromkeys(link for link in links if link not in existing))
@@ -972,11 +986,11 @@ class Workspace:
                 self.render_preview()
             self.page.update()
         if errors:
-            self.message(f"{len(added)}개 첨부 · {len(errors)}개 실패 · {errors[0]}")
+            self.message(t("attachment.some_failed", added=len(added), failed=len(errors), error=errors[0]))
         elif added:
-            self.message(f"파일 {len(added)}개를 첨부했어요.")
+            self.message(t("attachment.added", count=len(added)))
         else:
-            self.message("이미 첨부한 파일입니다.")
+            self.message(t("attachment.already_added"))
         for name, digest, reference in attachment_links("\n".join(added)):
             if preview_kind(name, b""):
                 await self.open_inline_preview(name, digest, reference)
@@ -1011,20 +1025,20 @@ class Workspace:
             self.page.update()
 
         if content is None:
-            details = "이 기기에 파일이 아직 없습니다. Google Drive 동기화 후 다시 열어 주세요."
+            details = t("attachment.not_here")
             if self.drive.connected:
-                buttons.append(action("지금 동기화", self.handler(self.start_drive, False), ft.Icons.SYNC))
+                buttons.append(action(t("drive.sync_now"), self.handler(self.start_drive, False), ft.Icons.SYNC))
         else:
-            details = f"{len(content):,}바이트"
+            details = t("attachment.size", count=len(content))
             if self.share:
-                buttons.append(action("다른 앱에서 열기", self.handler(share_file), ft.Icons.OPEN_IN_NEW))
+                buttons.append(action(t("attachment.open_elsewhere"), self.handler(share_file), ft.Icons.OPEN_IN_NEW))
             if content or self.page.platform not in MOBILE:
-                buttons.append(action("파일 저장", self.handler(save_file), ft.Icons.DOWNLOAD_OUTLINED))
+                buttons.append(action(t("attachment.save"), self.handler(save_file), ft.Icons.DOWNLOAD_OUTLINED))
         if not self.note["deleted_at"]:
-            buttons.append(action("노트에서 첨부 제거", self.handler(remove), ft.Icons.LINK_OFF))
+            buttons.append(action(t("attachment.remove"), self.handler(remove), ft.Icons.LINK_OFF))
         self.page.show_dialog(ft.AlertDialog(
             title=heading(name), content=ft.Column([ft.Text(details), *buttons], tight=True),
-            actions=[action("닫기", self.handler(self.page.pop_dialog))],
+            actions=[action(t("button.close"), self.handler(self.page.pop_dialog))],
         ))
 
     def formula_dialog(self):
@@ -1033,7 +1047,7 @@ class Workspace:
         start, end = self.body_selection()
         selected = original[start:end]
         formula = ft.TextField(
-            label="LaTeX 수식", hint_text=r"\frac{1}{2}mv^2", value=selected,
+            label=t("formula.title"), hint_text=r"\frac{1}{2}mv^2", value=selected,
             multiline=True, min_lines=2, max_lines=7, autofocus=True,
             smart_dashes_type=False, smart_quotes_type=False,
         )
@@ -1063,12 +1077,12 @@ class Workspace:
             await self.body.focus()
 
         self.page.show_dialog(ft.AlertDialog(
-            title=heading("LaTeX 수식"),
-            content=ft.Column([formula, ft.Text("미리보기에서 수식을 확인할 수 있어요.", color=MUTED)], tight=True),
+            title=heading(t("formula.title")),
+            content=ft.Column([formula, ft.Text(t("formula.hint"), color=MUTED)], tight=True),
             actions=[
-                action("취소", self.handler(self.page.pop_dialog)),
-                action("문장 안에 넣기", self.handler(insert, False)),
-                action("별도 줄에 넣기", self.handler(insert, True), primary=True),
+                action(t("button.cancel"), self.handler(self.page.pop_dialog)),
+                action(t("formula.inline"), self.handler(insert, False)),
+                action(t("formula.display"), self.handler(insert, True), primary=True),
             ],
         ))
 
@@ -1099,7 +1113,7 @@ class Workspace:
             else:
                 lines.append(line)
         flush_markdown()
-        self.preview.controls = controls or ([] if self.attachments.visible else [ft.Text("본문 없음", color=MUTED)])
+        self.preview.controls = controls or ([] if self.attachments.visible else [ft.Text(t("list.no_text"), color=MUTED)])
 
     async def toggle_task(self, index, checked):
         task = dict(task_lines(self.body.value)).get(index)
@@ -1180,7 +1194,7 @@ class Workspace:
                 return
             current = self.note
             copy = {key: current[key] for key in ("body", "notebook_id", "tags")}
-            copy["title"] = title_of(current) + " (복사)"
+            copy["title"] = t("menu.copy_title", title=title_of(current))
             op = self.write_revision("note", copy)
             self.page.pop_dialog()
             self.refresh_data()
@@ -1188,19 +1202,19 @@ class Workspace:
             await self.select_note(op["entity"]["id"])
 
         choices = [
-            action("본문에서 찾기", self.handler(self.show_find, True), ft.Icons.SEARCH),
-            action("수정 기록", self.handler(self.history_dialog, note["id"]), ft.Icons.HISTORY),
-            action("노트 복제", self.handler(duplicate), ft.Icons.CONTENT_COPY),
-            action("Markdown으로 내보내기", self.handler(export_note), ft.Icons.DOWNLOAD_OUTLINED),
-            action("첨부와 함께 ZIP 내보내기", self.handler(export_bundle), ft.Icons.FOLDER_ZIP_OUTLINED),
-            action("휴지통에서 복원" if note["deleted_at"] else "휴지통으로 이동",
+            action(t("find.title"), self.handler(self.show_find, True), ft.Icons.SEARCH),
+            action(t("menu.history"), self.handler(self.history_dialog, note["id"]), ft.Icons.HISTORY),
+            action(t("menu.duplicate"), self.handler(duplicate), ft.Icons.CONTENT_COPY),
+            action(t("menu.export_markdown"), self.handler(export_note), ft.Icons.DOWNLOAD_OUTLINED),
+            action(t("menu.export_zip"), self.handler(export_bundle), ft.Icons.FOLDER_ZIP_OUTLINED),
+            action(t("menu.restore") if note["deleted_at"] else t("menu.trash"),
                    self.handler(trash_or_restore), ft.Icons.RESTORE if note["deleted_at"] else ft.Icons.DELETE_OUTLINE),
         ]
         if self.store.conflicts(note["id"]):
-            choices.insert(0, action("충돌한 버전 보기", self.handler(self.conflict_dialog, note["id"]), ft.Icons.COMPARE_ARROWS))
+            choices.insert(0, action(t("menu.conflicts"), self.handler(self.conflict_dialog, note["id"]), ft.Icons.COMPARE_ARROWS))
         self.page.show_dialog(ft.AlertDialog(
-            title=heading("노트 메뉴"), content=ft.Column(choices, tight=True),
-            actions=[action("닫기", self.handler(self.page.pop_dialog))],
+            title=heading(t("menu.title")), content=ft.Column(choices, tight=True),
+            actions=[action(t("button.close"), self.handler(self.page.pop_dialog))],
         ))
 
     async def history_dialog(self, note_id):
@@ -1218,7 +1232,7 @@ class Workspace:
                 return
             self.page.pop_dialog()
             await self.patch(patch)
-            self.message("이전 내용을 새 수정 기록으로 복원했어요.")
+            self.message(t("history.restored"))
 
         for revision in revisions:
             version = revision["entity"]
@@ -1226,17 +1240,17 @@ class Workspace:
             stamp = datetime.fromtimestamp(version["updated_at"] / 1000).strftime("%Y.%m.%d %H:%M:%S")
             rows.extend([
                 heading(title_of(version), 15),
-                ft.Text(stamp + (" · 현재" if current else ""), size=11, color=MUTED),
-                ft.Text(version["body"][:600] or "본문 없음", selectable=True, max_lines=5,
+                ft.Text(t("history.current", date=stamp) if current else stamp, size=11, color=MUTED),
+                ft.Text(version["body"][:600] or t("list.no_text"), selectable=True, max_lines=5,
                         overflow=ft.TextOverflow.ELLIPSIS),
             ])
             if not current:
-                rows.append(action("이 버전 복원", self.handler(restore, version), ft.Icons.RESTORE))
+                rows.append(action(t("history.restore"), self.handler(restore, version), ft.Icons.RESTORE))
             rows.append(ft.Divider(color=LINE))
         self.page.show_dialog(ft.AlertDialog(
-            title=heading("최근 수정 기록"), scrollable=True,
+            title=heading(t("history.title")), scrollable=True,
             content=ft.Container(ft.Column(rows, tight=True), width=430),
-            actions=[action("닫기", self.handler(self.page.pop_dialog))],
+            actions=[action(t("button.close"), self.handler(self.page.pop_dialog))],
         ))
 
     async def conflict_dialog(self, note_id):
@@ -1263,15 +1277,15 @@ class Workspace:
             note = version["entity"]
             rows.extend([
                 heading(title_of(note), 15),
-                ft.Text("휴지통으로 이동된 버전" if note["deleted_at"] else note["body"][:1800] or "본문 없음",
+                ft.Text(t("conflict.trashed") if note["deleted_at"] else note["body"][:1800] or t("list.no_text"),
                         selectable=True, color=MUTED),
-                ft.Row([action("이 버전 사용", self.handler(choose, note), primary=True),
-                        action("복사", self.handler(choose, note, True))], wrap=True),
+                ft.Row([action(t("conflict.use"), self.handler(choose, note), primary=True),
+                        action(t("conflict.copy"), self.handler(choose, note, True))], wrap=True),
                 ft.Divider(color=LINE),
             ])
         self.page.show_dialog(ft.AlertDialog(
-            title=heading("충돌한 버전"), scrollable=True, content=ft.Container(ft.Column(rows, tight=True), width=430),
-            actions=[action("닫기", self.handler(self.page.pop_dialog))],
+            title=heading(t("conflict.title")), scrollable=True, content=ft.Container(ft.Column(rows, tight=True), width=430),
+            actions=[action(t("button.close"), self.handler(self.page.pop_dialog))],
         ))
 
     async def export_file(self, name, content):
@@ -1284,7 +1298,7 @@ class Workspace:
 
     async def file_content(self, file, *, limit=None):
         def too_large():
-            return ValueError(f"파일 하나는 {limit // (1024 * 1024)} MiB까지 첨부할 수 있어요.")
+            return ValueError(t("attachment.too_large", size=limit // (1024 * 1024)))
 
         if limit is not None and file.size is not None and file.size > limit:
             raise too_large()
@@ -1296,7 +1310,7 @@ class Workspace:
                     return stream.read() if limit is None else stream.read(limit + 1)
             content = await asyncio.to_thread(read_local)
         else:
-            raise ValueError(f"{file.name}의 내용을 읽을 수 없어요.")
+            raise ValueError(t("file.unreadable", name=file.name))
         if limit is not None and len(content) > limit:
             raise too_large()
         return content
@@ -1326,17 +1340,37 @@ class Workspace:
             await self.set_view("all")
         self.search.value = ""
         await self.select_note(revisions[0]["entity"]["id"])
-        self.message(f"노트 {len(revisions)}개를 가져왔어요.")
+        self.message(t("import.done", count=len(revisions)))
+
+    async def change_language(self, code):
+        self.page.pop_dialog()
+        if code == current_language() or not await self.save():
+            return
+        self.store.set_setting("language", code)
+        set_language(code)
+        query = self.search.value
+        self.close_inline_preview()
+        self.build_screen()
+        self.search.value = query
+        self.page.title = t("app.window_title")
+        self.change_editor()
+        self.build_list()
+        self.update_layout()
 
     def settings_dialog(self, close_dialog=False):
         if close_dialog:
             self.page.pop_dialog()
+        language = ft.Dropdown(
+            label=t("settings.language"), value=current_language(), leading_icon=ft.Icons.LANGUAGE,
+            options=[ft.DropdownOption(code, name) for code, name in LANGUAGES.items()],
+        )
+        language.on_select = self.handler(lambda: self.change_language(language.value))
         async def export_backup():
             if not await self.save():
                 return
             operations = self.store.operations()
             if not operations:
-                self.message("백업할 노트가 없어요.")
+                self.message(t("backup.nothing"))
                 return
             self.page.pop_dialog()
             def export_bytes():
@@ -1353,7 +1387,7 @@ class Workspace:
             payload, missing = await asyncio.to_thread(export_bytes)
             await self.export_file("yeobaek-backup.json", payload)
             if missing:
-                self.message(f"이 기기에 없는 첨부 파일 {missing}개는 동기화 후 백업해 주세요.")
+                self.message(t("backup.missing", count=missing))
         async def import_backup():
             if not await self.save():
                 return
@@ -1367,27 +1401,28 @@ class Workspace:
             raw = await self.file_content(files[0])
             backup = json.loads(raw)
             if not isinstance(backup, dict) or backup.get("format") != "yeobaek-backup-v1":
-                raise ValueError("여백 백업 파일을 선택해 주세요.")
+                raise ValueError(t("backup.wrong_file"))
             files = backup.get("attachments", {})
             if not isinstance(files, dict):
-                raise ValueError("백업의 첨부 목록이 잘못되었습니다.")
+                raise ValueError(t("backup.bad_attachment_list"))
             try:
                 attachments = {digest: base64.b64decode(data, validate=True) for digest, data in files.items()}
             except (ValueError, TypeError, binascii.Error) as exc:
-                raise ValueError("백업에서 첨부 파일을 읽을 수 없어요.") from exc
+                raise ValueError(t("backup.bad_attachment")) from exc
             await asyncio.to_thread(self.store.ingest, backup["operations"], attachments=attachments)
             self.sync_requested.set()
             self.refresh_data()
             await self.set_view("all")
-            self.message("백업을 가져왔어요.")
+            self.message(t("backup.imported"))
         choices = [
-            action("Markdown·텍스트 노트 가져오기", self.handler(self.import_text_notes), ft.Icons.NOTE_ADD_OUTLINED),
-            action("전체 노트 백업 저장", self.handler(export_backup), ft.Icons.DOWNLOAD_OUTLINED),
-            action("백업 파일 가져오기", self.handler(import_backup), ft.Icons.UPLOAD_FILE),
+            language,
+            action(t("settings.import_notes"), self.handler(self.import_text_notes), ft.Icons.NOTE_ADD_OUTLINED),
+            action(t("settings.export_backup"), self.handler(export_backup), ft.Icons.DOWNLOAD_OUTLINED),
+            action(t("settings.import_backup"), self.handler(import_backup), ft.Icons.UPLOAD_FILE),
         ]
         self.page.show_dialog(ft.AlertDialog(
-            title=heading("설정 및 백업"), content=ft.Column(choices, tight=True),
-            actions=[action("닫기", self.handler(self.page.pop_dialog))],
+            title=heading(t("nav.settings")), content=ft.Column(choices, tight=True),
+            actions=[action(t("button.close"), self.handler(self.page.pop_dialog))],
         ))
 
     def drive_dialog(self, close_dialog=False):
@@ -1397,34 +1432,39 @@ class Workspace:
         status = ft.Text(self.drive_status, color=MUTED, selectable=True)
         details = [
             status,
-            ft.Text("연결하면 이 기기의 노트가 선택한 Google 계정의 여백 데이터에 저장됩니다.",
+            ft.Text(t("drive.about"),
                     color=MUTED, size=13),
         ]
         if account:
-            details.append(ft.Text(account.email or account.name or "Google 계정", color=INK, selectable=True))
+            details.append(ft.Text(account.email or account.name or t("drive.account"), color=INK, selectable=True))
         if self.page.platform in MOBILE:
-            details.append(ft.Text("다른 기기에서도 같은 Google 계정으로 연결하세요.", color=MUTED, size=13))
+            details.append(ft.Text(t("drive.same_account"), color=MUTED, size=13))
         else:
-            details.append(ft.Text("Google Cloud에서 다운로드한 데스크톱 OAuth 클라이언트 JSON이 필요합니다.", color=MUTED, size=13))
+            details.append(ft.Text(t("drive.needs_client"), color=MUTED, size=13))
         if self.drive_busy:
             choices = []
         elif self.drive.connected:
             choices = [
-                action("연결 해제", self.handler(self.disconnect_drive)),
-                action("지금 동기화", self.handler(self.start_drive, False), primary=True),
+                action(t("drive.disconnect"), self.handler(self.disconnect_drive)),
+                action(t("drive.sync_now"), self.handler(self.start_drive, False), primary=True),
             ]
         else:
-            choices = [action("Drive 연결", self.handler(self.start_drive, True), primary=True)]
+            choices = [action(t("drive.connect"), self.handler(self.start_drive, True), primary=True)]
             if self.page.platform not in MOBILE and self.store.setting("drive-client-path"):
-                choices.insert(0, action("다른 OAuth 파일 선택", self.handler(self.start_drive, True, True)))
+                choices.insert(0, action(t("drive.other_client"), self.handler(self.start_drive, True, True)))
         self.page.show_dialog(ft.AlertDialog(
             title=heading("Google Drive"), content=ft.Container(ft.Column(details, tight=True), width=365),
-            actions=[action("닫기", self.handler(self.page.pop_dialog)), *choices],
+            actions=[action(t("button.close"), self.handler(self.page.pop_dialog)), *choices],
         ))
 
-    def set_drive_status(self, text):
-        self.drive_status = text
-        self.drive_text.value = text
+    @property
+    def drive_status(self):
+        key, values = self.drive_state
+        return t(key, **values)
+
+    def set_drive_status(self, key, **values):
+        self.drive_state = key, values
+        self.drive_text.value = self.drive_status
         self.page.update()
 
     async def connect_mobile(self):
@@ -1437,11 +1477,11 @@ class Workspace:
             server_client_id = config.get("server_client_id") if self.page.platform == ft.PagePlatform.ANDROID else None
             required_id = client_id if self.page.platform == ft.PagePlatform.IOS else server_client_id
             if not isinstance(required_id, str) or not required_id.endswith(".apps.googleusercontent.com"):
-                raise AuthenticationError("이 모바일 빌드에 플랫폼용 Google OAuth 클라이언트 설정이 필요합니다.")
+                raise AuthenticationError(t("drive.mobile_client_missing"))
             self.mobile_auth = GoogleDriveAuth(client_id=client_id, server_client_id=server_client_id)
         token = await self.mobile_auth.token(interactive=True)
         if not token:
-            raise AuthenticationError("Google Drive 권한을 허용해 주세요.")
+            raise AuthenticationError(t("drive.allow"))
         return await asyncio.to_thread(self.drive.connect_token, token)
 
     async def start_drive(self, connect, choose_file=False):
@@ -1451,7 +1491,7 @@ class Workspace:
         self.drive_busy = True
         try:
             if connect:
-                self.set_drive_status("Google 계정 연결 중…")
+                self.set_drive_status("drive.connecting")
                 if self.page.platform in MOBILE:
                     await self.connect_mobile()
                 else:
@@ -1465,18 +1505,18 @@ class Workspace:
                             file_type=ft.FilePickerFileType.CUSTOM, allowed_extensions=["json"],
                         )
                         if not files:
-                            self.set_drive_status("동기화 연결")
+                            self.set_drive_status("drive.not_connected")
                             return
                         path = files[0].path
                     await asyncio.to_thread(self.drive.connect, path)
                     self.store.set_setting("drive-client-path", str(Path(path).expanduser().resolve()))
             await self.sync_now()
         except ImportError:
-            self.set_drive_status("Google 로그인 모듈 필요")
-            self.message("모바일용 Google 로그인 모듈과 OAuth 설정이 포함된 빌드가 필요해요.")
+            self.set_drive_status("drive.module_missing")
+            self.message(t("drive.module_missing_message"))
         except Exception as exc:
-            self.set_drive_status("연결 확인 필요")
-            self.message(str(exc) or "Google Drive 연결을 확인해 주세요.")
+            self.set_drive_status("drive.check")
+            self.message(str(exc) or t("drive.check_message"))
         finally:
             self.drive_busy = False
 
@@ -1487,14 +1527,14 @@ class Workspace:
         self.drive_busy = True
         try:
             await asyncio.to_thread(self.drive.disconnect)
-            self.set_drive_status("동기화 연결")
+            self.set_drive_status("drive.not_connected")
             if self.mobile_auth:
                 await self.mobile_auth.sign_out()
         finally:
             self.drive_busy = False
 
     async def sync_now(self):
-        self.set_drive_status("동기화 중…")
+        self.set_drive_status("drive.syncing")
         try:
             result = await asyncio.to_thread(self.drive.sync)
         except AuthenticationError:
@@ -1518,9 +1558,9 @@ class Workspace:
             self.change_editor(load=old_head != new_head)
         self.build_list()
         if result.unreadable:
-            self.set_drive_status(f"일부 동기화 · 읽지 못한 기록 {result.unreadable}개")
+            self.set_drive_status("drive.partly_synced", count=result.unreadable)
         else:
-            self.set_drive_status("동기화 완료 · " + datetime.now().strftime("%H:%M"))
+            self.set_drive_status("drive.synced", time=datetime.now().strftime("%H:%M"))
 
     async def sync_loop(self):
         retry_at = 0
@@ -1538,10 +1578,10 @@ class Workspace:
             try:
                 await self.sync_now()
             except AuthenticationError:
-                self.set_drive_status("다시 연결 필요")
+                self.set_drive_status("drive.reconnect")
                 retry_at = time.monotonic() + 30
             except Exception:
-                self.set_drive_status("동기화 대기 · 연결 확인")
+                self.set_drive_status("drive.waiting")
                 retry_at = time.monotonic() + 30
             finally:
                 self.drive_busy = False
@@ -1570,7 +1610,8 @@ class Workspace:
                 await self.search.focus()
 
     def mount(self):
-        self.page.add(ft.SafeArea(self.row, expand=True))
+        self.page.title = t("app.window_title")
+        self.page.add(self.screen)
         self.page.on_resize = self.update_layout
         self.page.on_keyboard_event = self.keyboard
         self.page.on_app_lifecycle_state_change = self.save
@@ -1586,8 +1627,19 @@ class Workspace:
         self.page.run_task(self.sync_loop)
 
 
+async def system_language(page):
+    """Return the app language that matches the first language of the operating system."""
+    try:
+        device = await asyncio.wait_for(page.get_device_info(), timeout=5)
+        return language_for(device.locales[0].language_code)
+    except Exception:
+        # Without an answer from the native window, use what Python knows.
+        return language_for(locale.setlocale(locale.LC_CTYPE))
+
+
 async def main(page):
-    page.title = "여백 · 내 노트"
+    set_language(await system_language(page))
+    page.title = t("app.window_title")
     page.bgcolor = PAPER
     page.padding = 0
     page.spacing = 0
@@ -1604,5 +1656,5 @@ async def main(page):
         data_dir.mkdir(parents=True, exist_ok=True)
         Workspace(page, data_dir).mount()
     except Exception as exc:
-        page.add(ft.Container(ft.Column([heading("여백을 시작할 수 없어요"), ft.Text(str(exc), selectable=True)]), padding=26))
+        page.add(ft.Container(ft.Column([heading(t("app.start_failed")), ft.Text(str(exc), selectable=True)]), padding=26))
         raise

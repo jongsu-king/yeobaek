@@ -40,7 +40,7 @@ cleanup() {
     wait "$launcher" 2>/dev/null || true
 }
 trap cleanup EXIT
-window=$(timeout 45s xdotool search --sync --onlyvisible --name '여백' | head -n 1)
+window=$(timeout 45s xdotool search --sync --onlyvisible --name '내 노트|My notes' | head -n 1)
 sleep 1
 xdotool windowfocus --sync "$window"
 xdotool key --clearmodifiers ctrl+n

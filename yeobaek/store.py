@@ -9,6 +9,8 @@ import uuid
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from .i18n import t
+
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 _ATTACHMENT_DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -71,9 +73,10 @@ COMMIT;
 _HEAD_FILTER = "NOT EXISTS (SELECT 1 FROM parents WHERE parents.parent_id = operations.id)"
 
 
-def _require(condition, message):
+def _require(condition, key):
+    """Raise the text with this key from the message table unless the condition holds."""
     if not condition:
-        raise ValueError(message)
+        raise ValueError(t(key))
 
 
 def _is_id(value):
@@ -84,64 +87,64 @@ def _is_int_between(value, maximum):
     return type(value) is int and 0 <= value <= maximum
 
 
-def _checked_text(value, message):
-    _require(isinstance(value, str), message)
+def _checked_text(value, key):
+    _require(isinstance(value, str), key)
     try:
         value.encode("utf-8")
     except UnicodeError as error:
-        raise ValueError(message) from error
+        raise ValueError(t(key)) from error
     return value
 
 
 def _checked_ids(values):
     _require(isinstance(values, (list, tuple)) and all(_is_id(value) for value in values),
-             "수정 기록 ID 목록이 잘못되었습니다.")
-    _require(len(set(values)) == len(values), "수정 기록 ID가 중복되었습니다.")
+             "store.bad_revision_ids")
+    _require(len(set(values)) == len(values), "store.repeated_revision_ids")
     return sorted(values)
 
 
 def _checked_digest(digest):
     _require(isinstance(digest, str) and _ATTACHMENT_DIGEST.fullmatch(digest) is not None,
-             "첨부 파일 ID가 올바르지 않습니다.")
+             "store.bad_attachment_id")
     return digest
 
 
 def _attachment_record(raw, expected_digest=None):
-    _require(isinstance(raw, bytes), "첨부 파일을 읽을 수 없습니다.")
-    _require(len(raw) <= ATTACHMENT_MAX_BYTES, "한 파일은 64 MiB까지 첨부할 수 있습니다.")
+    _require(isinstance(raw, bytes), "store.unreadable_attachment")
+    _require(len(raw) <= ATTACHMENT_MAX_BYTES, "store.attachment_too_large")
     digest = hashlib.sha256(raw).hexdigest()
     if expected_digest is not None:
-        _require(_checked_digest(expected_digest) == digest, "첨부 파일의 내용이 저장된 ID와 일치하지 않습니다.")
+        _require(_checked_digest(expected_digest) == digest, "store.damaged_attachment")
     return digest, hashlib.md5(raw, usedforsecurity=False).hexdigest(), raw
 
 
 def _checked_kind(kind):
-    _require(isinstance(kind, str) and kind in _KINDS, "노트 또는 노트북 종류가 잘못되었습니다.")
+    _require(isinstance(kind, str) and kind in _KINDS, "store.bad_kind")
 
 
 def _checked_entity(kind, entity):
     _checked_kind(kind)
-    _require(isinstance(entity, dict) and _is_id(entity.get("id")), "노트 또는 노트북 ID가 잘못되었습니다.")
+    _require(isinstance(entity, dict) and _is_id(entity.get("id")), "store.bad_entity_id")
     for field in ("created_at", "updated_at"):
-        _require(_is_int_between(entity.get(field), _MAX_DATE), "작성 또는 수정 날짜가 잘못되었습니다.")
-    _require("deleted_at" in entity, "삭제 날짜가 없습니다.")
+        _require(_is_int_between(entity.get(field), _MAX_DATE), "store.bad_date")
+    _require("deleted_at" in entity, "store.no_deletion_date")
     deleted_at = entity["deleted_at"]
-    _require(deleted_at is None or _is_int_between(deleted_at, _MAX_DATE), "삭제 날짜가 잘못되었습니다.")
+    _require(deleted_at is None or _is_int_between(deleted_at, _MAX_DATE), "store.bad_deletion_date")
     common = {field: entity[field] for field in ("id", "created_at", "updated_at", "deleted_at")}
     if kind == "notebook":
-        return {**common, "name": _checked_text(entity.get("name"), "노트북 이름이 잘못되었습니다.")}
+        return {**common, "name": _checked_text(entity.get("name"), "store.bad_notebook_name")}
 
     notebook_id = entity.get("notebook_id")
     _require("notebook_id" in entity and (notebook_id is None or _is_id(notebook_id)),
-             "노트북 ID가 잘못되었습니다.")
-    _require(isinstance(entity.get("tags"), list), "태그가 잘못되었습니다.")
-    _require(type(entity.get("pinned")) is bool, "노트 고정 상태가 잘못되었습니다.")
+             "store.bad_notebook_id")
+    _require(isinstance(entity.get("tags"), list), "store.bad_tags")
+    _require(type(entity.get("pinned")) is bool, "store.bad_pinned")
     return {
         **common,
-        "title": _checked_text(entity.get("title"), "노트 제목이 잘못되었습니다."),
-        "body": _checked_text(entity.get("body"), "노트 본문이 잘못되었습니다."),
+        "title": _checked_text(entity.get("title"), "store.bad_title"),
+        "body": _checked_text(entity.get("body"), "store.bad_body"),
         "notebook_id": notebook_id,
-        "tags": [_checked_text(tag, "태그가 잘못되었습니다.") for tag in entity["tags"]],
+        "tags": [_checked_text(tag, "store.bad_tags") for tag in entity["tags"]],
         "pinned": entity["pinned"],
     }
 
@@ -155,28 +158,28 @@ def _check_parent(child, parent):
         parent["type"] == child["type"]
         and parent["entity"]["id"] == child["entity"]["id"]
         and parent["clock"] < child["clock"],
-        "노트의 수정 이력이 일치하지 않습니다.",
+        "store.history_mismatch",
     )
 
 
 def validate_ops(operations):
     """Validate and canonicalize records without requiring all parents to be present."""
-    _require(isinstance(operations, (list, tuple)), "동기화 기록 목록이 잘못되었습니다.")
+    _require(isinstance(operations, (list, tuple)), "store.bad_record_list")
     checked = {}
     kinds = {}
     for raw in operations:
-        _require(isinstance(raw, dict) and _is_id(raw.get("id")), "동기화 기록 ID가 잘못되었습니다.")
+        _require(isinstance(raw, dict) and _is_id(raw.get("id")), "store.bad_record_id")
         clock = raw.get("clock")
-        _require(_is_int_between(clock, _MAX_CLOCK), "동기화 기록 순서가 잘못되었습니다.")
+        _require(_is_int_between(clock, _MAX_CLOCK), "store.bad_record_order")
         parents = _checked_ids(raw.get("parents"))
         op_id = raw["id"]
-        _require(op_id not in parents, "자기 자신을 이전 수정 기록으로 지정할 수 없습니다.")
+        _require(op_id not in parents, "store.own_parent")
         kind = raw.get("type")
         entity = _checked_entity(kind, raw.get("entity"))
         entity_id = entity["id"]
-        _require(kinds.setdefault(entity_id, kind) == kind, "이 ID에 다른 종류의 항목이 있습니다.")
+        _require(kinds.setdefault(entity_id, kind) == kind, "store.other_kind")
         op = {"id": op_id, "type": kind, "entity": entity, "clock": clock, "parents": parents}
-        _require(checked.setdefault(op_id, op) == op, "같은 ID의 동기화 기록에 다른 내용이 있습니다.")
+        _require(checked.setdefault(op_id, op) == op, "store.different_record")
     for op in checked.values():
         for parent_id in op["parents"]:
             if parent_id in checked:
@@ -234,7 +237,7 @@ def _store_attachments(db, records):
 
 
 def _check_account(account_key):
-    _require(bool(_checked_text(account_key, "Drive 계정 ID가 잘못되었습니다.")), "Drive 계정 ID가 없습니다.")
+    _require(bool(_checked_text(account_key, "store.bad_account")), "store.no_account")
 
 
 def _enable_wal(db):
@@ -249,7 +252,7 @@ def _enable_wal(db):
             time.sleep(0.025)
         else:
             if mode != "wal":
-                raise sqlite3.OperationalError("SQLite WAL을 활성화할 수 없습니다.")
+                raise sqlite3.OperationalError(t("store.no_wal"))
             return
 
 
@@ -281,7 +284,7 @@ class Store:
     def put(self, kind, patch, parents=None):
         """Store a revision based on the caller's observed parents when supplied."""
         _checked_kind(kind)
-        _require(isinstance(patch, dict), "유효한 노트 또는 노트북이 필요합니다.")
+        _require(isinstance(patch, dict), "store.bad_patch")
         with self._connection(write=True) as db:
             return self._put(db, kind, patch, parents)
 
@@ -294,23 +297,23 @@ class Store:
         entity_id = patch.get("id")
         if entity_id is None:
             entity_id = str(uuid.uuid4())
-        _require(_is_id(entity_id), "노트 또는 노트북 ID가 잘못되었습니다.")
+        _require(_is_id(entity_id), "store.bad_entity_id")
         if parents is not None:
             parents = _checked_ids(parents)
         heads = _read_heads(db, entity_id)
         if heads:
-            _require(heads[0]["type"] == kind, "이 ID에 다른 종류의 항목이 있습니다.")
+            _require(heads[0]["type"] == kind, "store.other_kind")
         if parents is None:
             observed = heads
         else:
             observed = [_get_op(db, parent_id) for parent_id in parents]
             _require(all(parent is not None and parent["entity"]["id"] == entity_id for parent in observed),
-                     "이 항목의 이전 수정 기록이 기기에 없습니다.")
-            _require(observed or not heads, "수정할 이전 기록을 선택해 주세요.")
+                     "store.missing_parent")
+            _require(observed or not heads, "store.choose_parent")
         now = time.time_ns() // 1_000_000
         previous_clock = db.execute("SELECT MAX(clock) FROM operations").fetchone()[0]
         clock = max(now, (previous_clock or 0) + 1)
-        _require(clock <= _MAX_CLOCK, "수정 기록 순서가 허용 범위를 벗어났습니다.")
+        _require(clock <= _MAX_CLOCK, "store.order_out_of_range")
         base = max(observed, key=_op_key)["entity"] if observed else _default_entity(kind, entity_id, now)
         entity = _checked_entity(kind, {**base, **patch, "id": entity_id, "updated_at": now})
         op = {
@@ -328,15 +331,15 @@ class Store:
         incoming = validate_ops(operations)
         attachment_records = ()
         if attachments is not None:
-            _require(isinstance(attachments, dict), "첨부 파일 목록이 올바르지 않습니다.")
+            _require(isinstance(attachments, dict), "store.bad_attachment_list")
             attachment_records = [_attachment_record(raw, digest) for digest, raw in attachments.items()]
         if account_key is not None:
             _check_account(account_key)
         if drive_receipt is not None:
             _require(account_key is not None and isinstance(drive_receipt, tuple) and len(drive_receipt) == 4,
-                     "Drive 파일 수신 기록이 잘못되었습니다.")
-            _require(all(_checked_text(value, "Drive 파일 수신 기록이 잘못되었습니다.") for value in drive_receipt),
-                     "Drive 파일 수신 기록이 비어 있습니다.")
+                     "store.bad_receipt")
+            _require(all(_checked_text(value, "store.bad_receipt") for value in drive_receipt),
+                     "store.empty_receipt")
         if not incoming and not attachment_records:
             return
         with self._connection(write=True) as db:
@@ -345,11 +348,11 @@ class Store:
             for op in incoming:
                 previous = _get_op(db, op["id"])
                 if previous is not None:
-                    _require(previous == op, "같은 ID의 동기화 기록에 다른 내용이 있습니다.")
+                    _require(previous == op, "store.different_record")
                     continue
                 kind = db.execute("SELECT kind FROM operations WHERE entity_id = ? LIMIT 1",
                                   (op["entity"]["id"],)).fetchone()
-                _require(kind is None or kind[0] == op["type"], "이 ID에 다른 종류의 항목이 있습니다.")
+                _require(kind is None or kind[0] == op["type"], "store.other_kind")
                 for parent_id in op["parents"]:
                     parent = _get_op(db, parent_id)
                     if parent is not None:
@@ -482,7 +485,7 @@ class Store:
             try:
                 _record_uploads(db, account_key, ids)
             except sqlite3.IntegrityError as error:
-                raise ValueError("기기에 없는 수정 기록입니다.") from error
+                raise ValueError(t("store.unknown_revision")) from error
 
     def bind_drive_account(self, account_key):
         """Atomically bind the local workspace to one Drive account."""
@@ -497,9 +500,9 @@ class Store:
     def drive_upload_id(self, account_key, batch_key, candidate=None):
         """Read the Drive file ID reserved for this batch, or reserve a candidate."""
         _check_account(account_key)
-        _require(bool(_checked_text(batch_key, "업로드 묶음 ID가 잘못되었습니다.")), "업로드 묶음 ID가 없습니다.")
+        _require(bool(_checked_text(batch_key, "store.bad_batch")), "store.no_batch")
         if candidate is not None:
-            _require(bool(_checked_text(candidate, "Drive 파일 ID가 잘못되었습니다.")), "Drive 파일 ID가 없습니다.")
+            _require(bool(_checked_text(candidate, "store.bad_file_id")), "store.no_file_id")
         with self._connection(write=candidate is not None) as db:
             row = db.execute("SELECT file_id FROM staged_uploads WHERE account_key = ? AND batch_key = ?",
                              (account_key, batch_key)).fetchone()
