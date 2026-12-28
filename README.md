@@ -10,7 +10,7 @@ A personal notes app with notebooks, tags, favourites, search in titles and text
 
 ![The app window: views, notebooks and tags on the left, the note list in the middle, and a rendered note with formulas, a table and a checklist on the right](docs/images/latex-preview-en.png)
 
-*Preview of a note with LaTeX formulas, a table and a checklist. All pictures on this page show version 0.4.0 run from source, opened in a browser with notes made for this demonstration.*
+*Preview of a note with LaTeX formulas, a table and a checklist. All pictures on this page show version 0.4.0 run from source, opened in a browser with notes made for this demonstration. For these pictures the labels were translated into English in a temporary copy; the app itself shows them in Korean.*
 
 **Contents:** [What it does](#what-it-does) · [Installers](#installers) · [Running from source](#running-from-source) · [Using it](#using-it) · [Google Drive setup](#google-drive-setup) · [How it works](#how-it-works) · [Data and file formats](#data-and-file-formats) · [Packaging](#packaging) · [Repository layout](#repository-layout) · [Tests and what was verified](#tests-and-what-was-verified) · [Limits](#limits) · [Troubleshooting](#troubleshooting) · [Changes](#changes) · [License](#license)
 
@@ -260,7 +260,7 @@ The native Android build of 0.3.0 hit an error while saving the Gradle cache aft
 | `mobile_auth/` | Flet extension for Google login and PDF previews on Android and iOS |
 | `packaging/` | Tools that build and check the installers, validation record |
 | `tests/` | Regression tests |
-| `docs/images/` | Pictures on this page |
+| `docs/images/` | Pictures in the two READMEs (`-en`: labels translated into English) |
 
 ## Tests and what was verified
 
