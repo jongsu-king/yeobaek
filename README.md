@@ -24,7 +24,7 @@ A personal notes app with notebooks, tags, favourites, search in titles and text
 - **Sync:** devices are kept in step through the app's own folder in Google Drive. If the same note was changed in two places, both versions are kept and you choose.
 - **Export:** Markdown, a ZIP with the attachments, and a full JSON backup. Markdown files, text files and backups can be imported.
 
-The screens are in English and Korean. The app starts in Korean if Korean is the first language of the operating system, and in English otherwise. You can change this under **Settings and backup → Language**; the choice is kept on that device. The 0.4.0 installers were made before the English screens and show Korean only, so for now [run the app from source](#running-from-source) to use it in English.
+The screens are in English and Korean. The app starts in Korean if Korean is the first language of the operating system, and in English otherwise. You can change this under **Settings and backup → Language**; the choice is kept on that device.
 
 ## Installers
 
@@ -32,18 +32,18 @@ Download the file for your system from the [latest release](https://github.com/j
 
 | Platform | File | Size | What was checked |
 |---|---|---|---|
-| macOS, Apple Silicon | `Yeobaek-0.4.0-macOS-arm64.zip` | 78.6 MiB | 0.4.0: process start, included code, version and signature. The new buttons were not clicked by hand; not notarised by Apple |
-| Android, ARM64 | `Yeobaek-0.4.0-Android-arm64.apk` | 52.8 MiB | Android 7.0 or later. On an Android 14 ARM64 emulator: update from 0.3.1 to 0.4.0, data kept, restart. Test signature; not verified on a real device |
-| Windows x64 | `Yeobaek-0.4.0-Windows-x64-Setup.exe` | 51.6 MiB | 0.4.0: install, native window, normal exit, uninstall, reinstall, data outside the program folder kept. Not code-signed |
-| Debian, Ubuntu ARM64 | `yeobaek_0.4.0_arm64.deb` | 51.7 MiB | 0.3.0 was installed, run and used to save notes in an Ubuntu 24.04 virtual machine |
-| Debian, Ubuntu AMD64 | `yeobaek_0.4.0_amd64.deb` | 57.3 MiB | 0.4.0 on Ubuntu 24.04 AMD64: install, saving a note in the GUI, uninstall, reinstall, data outside the program folder kept |
-| iOS Simulator, ARM64 | `Yeobaek-0.4.0-iOS-Simulator-arm64.zip` | 73.4 MiB | 0.4.0: code, version and signature. 0.3.0 was installed on the iOS 26.4 simulator and PDF paging was checked |
+| macOS, Apple Silicon | `Yeobaek-0.5.0-macOS-arm64.zip` | 78.6 MiB | 0.5.0: start in English and in Korean, a note from 0.4.0 opened, included code, version and signature. The buttons were not clicked by hand; not notarised by Apple |
+| Android, ARM64 | `Yeobaek-0.4.0-Android-arm64.apk` in the [0.4.0 release](https://github.com/jongsu-king/yeobaek/releases/tag/v0.4.0) | 52.8 MiB | Still 0.4.0, with Korean screens only. Android 7.0 or later. On an Android 14 ARM64 emulator: update from 0.3.1 to 0.4.0, data kept, restart. Test signature; not verified on a real device |
+| Windows x64 | `Yeobaek-0.5.0-Windows-x64-Setup.exe` | 51.6 MiB | 0.5.0: install, native window, normal exit, uninstall, reinstall, data outside the program folder kept. Not code-signed |
+| Debian, Ubuntu ARM64 | `yeobaek_0.5.0_arm64.deb` | 51.7 MiB | 0.5.0: included code and version. 0.3.0 was installed, run and used to save notes in an Ubuntu 24.04 virtual machine |
+| Debian, Ubuntu AMD64 | `yeobaek_0.5.0_amd64.deb` | 57.3 MiB | 0.5.0 on Ubuntu 24.04 AMD64: install, saving a note in the GUI, uninstall, reinstall, data outside the program folder kept |
+| iOS Simulator, ARM64 | `Yeobaek-0.5.0-iOS-Simulator-arm64.zip` | 73.4 MiB | 0.5.0 on the iOS 26.4 simulator: install, change of language, saving a note, restart. PDF paging was checked with 0.3.0 |
 
 Notes for installing:
 
 - **Windows:** the installer is not code-signed, so SmartScreen may warn. Check the checksum before running it. After installing, open the **Yeobaek** entry with the version number from the Start menu.
 - **macOS:** the app is not notarised, so macOS may block it on first launch. Allow it in **System Settings → Privacy & Security**.
-- **Debian-based Linux:** Ubuntu 22.04 or later and Debian 12 or later. Install with `sudo apt install ./yeobaek_0.4.0_amd64.deb`; `apt` adds the system packages it needs.
+- **Debian-based Linux:** Ubuntu 22.04 or later and Debian 12 or later. Install with `sudo apt install ./yeobaek_0.5.0_amd64.deb`; `apt` adds the system packages it needs.
 
 An installer for a real iPhone needs an Apple signing certificate and a provisioning profile. The iOS file in the release is for the simulator only.
 
@@ -265,17 +265,17 @@ The native Android build of 0.3.0 hit an error while saving the Gradle cache aft
 
 ## Tests and what was verified
 
-The 72 regression tests of 0.4.0 passed on Windows, macOS and Linux with Python 3.12. On Windows and Linux the installed code was also used to check the relative links, original bytes and file writing of the attachment ZIP, PDF images and Excel cells. See the [validation record and its scope](packaging/VALIDATION-0.4.0.md) (in Korean).
+The 94 regression tests of 0.5.0 passed on Windows, macOS and Linux with Python 3.12. On Windows and Linux the installed code was also used to check the relative links, original bytes and file writing of the attachment ZIP, PDF images and Excel cells. See the [validation record and its scope](packaging/VALIDATION-0.5.0.md).
 
 - On GitHub Actions, `Tests` runs the regression tests on the three systems at every push. When a release is published, `Installer smoke tests` installs, runs, uninstalls and reinstalls the Windows x64 and Ubuntu AMD64 installers.
-- Between a Mac and an Ubuntu virtual machine, PDF and Excel files were sent both ways through the real Google Drive, and the original bytes, PDF images and Excel cells were compared. This was done with 0.3.0. Version 0.4.0 uses the same protocol, and its error recovery was tested with simulated HTTP.
+- Between a Mac and an Ubuntu virtual machine, PDF and Excel files were sent both ways through the real Google Drive, and the original bytes, PDF images and Excel cells were compared. This was done with 0.3.0. Later versions use the same protocol, and the error recovery is tested with simulated HTTP.
 - Drive sync between real Android and iPhone devices is not verified. The app has not been run on a physical phone.
-- The Mac app of 0.4.0 was checked up to the start of the process. Its new buttons were not clicked by hand.
-- For Linux ARM64, only the included code and package structure of 0.4.0 were checked.
+- The windows of the packaged Mac app of 0.5.0 were looked at in both languages. Its buttons were not clicked by hand.
+- For Linux ARM64, only the included code and package structure of 0.5.0 were checked.
 
 ## Limits
 
-- The 0.4.0 installers show Korean only. The English screens are in the source and not in an installer yet.
+- There is no Android file of 0.5.0. The one of 0.4.0 shows Korean only and uses the same sync format.
 - There is no ready-made Google login for everyone. To sync, you need your own Google Cloud project and OAuth client.
 - On desktop you have to press **Connect Drive** after every restart.
 - The database and the backup files are not encrypted.
@@ -299,7 +299,7 @@ If that does not help, open an [issue](https://github.com/jongsu-king/yeobaek/is
 
 ## Changes
 
-- **Not released yet**: English screens, chosen from the language of the operating system or under **Settings and backup → Language**. Notes, backups and the sync format are unchanged.
+- **0.5.0**: English screens, chosen from the language of the operating system or under **Settings and backup → Language**. Notes, backups and the sync format are unchanged.
 - **0.4.0**: **Note menu → Export as ZIP with attachments**; in the unpacked folder, `note.md` refers to the files in `attachments/` by relative paths. Zoom, move and reset for PDF pages and images. Find in note, with shortcuts. On desktop, backups and saved files are completed as a temporary file before they replace the old one, and attachments are checked for integrity on reading. Damaged local attachments are repaired at the next sync.
 - **0.3.1**: closing the desktop window saves pending changes first. If the Google authorisation expires while attachments are being sent, the app goes through the existing mobile login renewal and syncs again. Better previews for Excel files with wrong row and column ranges, Korean CP949 CSV/TSV files and long cells.
 - **0.3.0**: attachments of any type (up to 64 MiB each) with previews inside the note, and `is:file` in the search. Attachments are included in Drive sync and in the full backup. LaTeX formulas.
