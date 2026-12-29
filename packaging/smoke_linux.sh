@@ -40,7 +40,19 @@ cleanup() {
     wait "$launcher" 2>/dev/null || true
 }
 trap cleanup EXIT
-window=$(timeout 45s xdotool search --sync --onlyvisible --name '내 노트|My notes' | head -n 1)
+# xdotool stops with BadWindow if a window closes while it reads the list, which can
+# happen while the app starts, so the search is repeated instead of waiting with --sync.
+window=
+for _ in {1..90}; do
+    window=$(xdotool search --onlyvisible --name '내 노트|My notes' 2>/dev/null | head -n 1) || true
+    if [[ -n $window ]] || ! kill -0 "$launcher" 2>/dev/null; then break; fi
+    sleep 0.5
+done
+if [[ -z $window ]]; then
+    printf 'The installed app did not show its window. App log:\n' >&2
+    cat "$YEOBAEK_SMOKE_LOG" >&2
+    exit 1
+fi
 sleep 1
 xdotool windowfocus --sync "$window"
 xdotool key --clearmodifiers ctrl+n
